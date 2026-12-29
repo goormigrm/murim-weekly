@@ -1,38 +1,34 @@
-"""표지 1장 + 장 그림 10장. 이 PC 의 ComfyUI(FLUX.2 klein 4B, Apache 2.0)로 그린다.
+"""표지 1장 + 장 그림 10장. 그래픽카드 서버의 ComfyUI(FLUX.2 klein 4B, Apache 2.0)로 그린다.
 
-그림마다 세 장을 그리고, Claude 가 직접 보고 하나를 고른다. 셋 다 못 쓰면 지시문을 고쳐 한 번 더 그린다.
-메모리를 많이 쓰므로(약 14GB) 남은 메모리가 모자라면 시작하지 않고 끝낸다. 타이머가 한 시간 뒤 다시 부른다.
+그림마다 네 장을 그리고, Claude 가 직접 보고 하나를 고른다. 넷 다 못 쓰면 지시문을 고쳐 한 번 더 그린다.
+서버는 .gpu 한 줄(<ssh 이름>:<폴더>)에 적는다. 그 폴더의 comfy.sh 가 노는 카드에만 띄우고, 노는 카드가 없으면 그림을 미룬다.
 """
-import json, os, shutil, subprocess, sys, time, urllib.request
+import itertools, json, subprocess, sys, time, urllib.request, uuid
 from pathlib import Path
 
-COMFY = Path.home() / 'work/tools/ComfyUI'
-PORT = 8189
-URL = f'http://127.0.0.1:{PORT}'
-NEED_GB = 24  # 다른 세션의 시험을 밀어내지 않을 만큼
-W, H, TRIES = 832, 1216, 3
+ROOT = Path(__file__).resolve().parent.parent
+W, H, TRIES, CARDS = 832, 1216, 4, 4
 # 사이트의 한지, 먹, 주홍에 어울리는 한 가지 화풍. 위쪽은 비워 둔다(붓글씨 제목 자리)
-RULES = ('Masterful East Asian ink wash painting on warm cream mulberry paper: bold black brush strokes with dry-brush edges, layered grey washes, mist and generous empty paper, '
-         'a single restrained vermilion red accent. Dramatic light from behind the figure, strong contrast between the dark figure and the pale mist, cloth and hair moving in the wind. '
-         'Chinese Ming dynasty clothing and architecture. Vertical book illustration, one clear focal point in the lower two thirds, the upper third is almost empty pale paper. '
-         'No text, no letters, no seal, no signature, no frame.')
+RULES = ('Style: a masterful East Asian ink wash painting on warm cream mulberry paper. Bold black brush strokes with dry-brush edges, layered grey washes, drifting mist and generous empty paper. '
+         'Only one strong color in the whole picture, a restrained vermilion red. Stylized storybook illustration, not a photograph, not resembling any real person. '
+         'Chinese Ming dynasty clothing, hair and architecture, never Japanese. Vertical book illustration, one clear focal point in the lower two thirds, the upper third is almost empty pale paper for a title. '
+         'No text, no letters, no calligraphy, no seal, no signature, no frame, no border.')
 
 
-def call(path, data=None):
-    req = urllib.request.Request(URL + path, json.dumps(data).encode() if data else None, {'Content-Type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read())
+def call(url, data=None, ctype='application/json'):
+    req = urllib.request.Request(url, data, {'Content-Type': ctype} if data else {})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.read()
 
 
-def up(port):
-    try:
-        urllib.request.urlopen(f'http://127.0.0.1:{port}/system_stats', timeout=2)
-        return True
-    except OSError:
-        return False
+def upload(url, png):
+    """참고 그림을 올리고 서버가 붙인 이름을 돌려준다"""
+    b = uuid.uuid4().hex
+    body = f'--{b}\r\nContent-Disposition: form-data; name="image"; filename="{b}.png"\r\nContent-Type: image/png\r\n\r\n'.encode() + Path(png).read_bytes() + f'\r\n--{b}--\r\n'.encode()
+    return json.loads(call(url + '/upload/image', body, f'multipart/form-data; boundary={b}'))['name']
 
 
-def graph(prompt, seed, prefix):
+def graph(prompt, seed, prefix, ref=None, w=W, h=H):
     n = {}
 
     def add(cls, **inputs):
@@ -44,40 +40,59 @@ def graph(prompt, seed, prefix):
     vae = add('VAELoader', vae_name='flux2-vae.safetensors')
     pos = add('CLIPTextEncode', clip=clip, text=prompt)
     neg = add('ConditioningZeroOut', conditioning=pos)
+    if ref:  # 인물이 그림마다 같은 얼굴로 나오게 인물표를 함께 본다
+        lat = add('VAEEncode', vae=vae, pixels=add('ImageScaleToTotalPixels', image=add('LoadImage', image=ref), upscale_method='lanczos', megapixels=1.0, resolution_steps=1))
+        pos, neg = (add('ReferenceLatent', conditioning=c, latent=lat) for c in (pos, neg))
     s = add('SamplerCustomAdvanced', noise=add('RandomNoise', noise_seed=seed), guider=add('CFGGuider', model=unet, positive=pos, negative=neg, cfg=1.0),
-            sampler=add('KSamplerSelect', sampler_name='euler'), sigmas=add('Flux2Scheduler', steps=4, width=W, height=H),
-            latent_image=add('EmptyFlux2LatentImage', width=W, height=H, batch_size=1))
+            sampler=add('KSamplerSelect', sampler_name='euler'), sigmas=add('Flux2Scheduler', steps=4, width=w, height=h),
+            latent_image=add('EmptyFlux2LatentImage', width=w, height=h, batch_size=1))
     add('SaveImage', images=add('VAEDecode', samples=s, vae=vae), filename_prefix=prefix)
     return n
 
 
-def render(jobs, art):
-    """jobs: {이름: 지시문} -> art/<이름>_1..3.png"""
-    avail = int(next(l for l in open('/proc/meminfo') if l.startswith('MemAvailable')).split()[1]) / 2**20
-    if avail < NEED_GB:
-        sys.exit(f'그림을 미룸: 남은 메모리 {avail:.0f}GB, {NEED_GB}GB 필요')
-    if up(8188) or up(PORT):
-        sys.exit('그림을 미룸: 다른 세션이 ComfyUI 를 쓰는 중')
-    subprocess.run(['systemd-run', '--user', '--unit=murim-comfy', '--collect', '-q', '-p', 'MemoryMax=20G', '-p', 'MemorySwapMax=0', '-p', f'WorkingDirectory={COMFY}',
-                    str(COMFY / '.venv/bin/python'), 'main.py', '--listen', '127.0.0.1', '--port', str(PORT), '--disable-api-nodes', '--output-directory', str(art)], check=True)
+def render(jobs, art, sheet=None, using=(), tries=TRIES, size=(W, H), seed=0):
+    """jobs: {이름: 지시문} -> art/<이름>_1..4.png. using 에 든 이름은 sheet(인물표 png)를 참고해 그린다"""
+    host, _, path = (ROOT / '.gpu').read_text().strip().partition(':')
+    ssh = lambda cmd: subprocess.run(['ssh', '-o', 'BatchMode=yes', host, cmd], check=True, stdout=subprocess.PIPE, text=True).stdout
+    tunnel = None
     try:
-        for _ in range(180):
-            if up(PORT):
-                break
-            time.sleep(1)
-        ids = {(k, i): call('/prompt', {'prompt': graph(p, 1000 * i + n, f'{k}_{i}')})['prompt_id'] for n, (k, p) in enumerate(jobs.items()) for i in range(1, TRIES + 1)}
+        ports = ssh(f'{path}/comfy.sh start {CARDS}').split()
+        if not ports:
+            sys.exit('그림을 미룸: 놀고 있는 그래픽카드가 없음')
+        tunnel = subprocess.Popen(['ssh', '-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', *itertools.chain(*(('-L', f'127.0.0.1:{p}:127.0.0.1:{p}') for p in ports)), host])
+        urls = [f'http://127.0.0.1:{p}' for p in ports]
+        end = time.time() + 60
+        for u in urls:
+            while True:
+                try:
+                    call(u + '/system_stats')
+                    break
+                except OSError:
+                    if time.time() > end:
+                        sys.exit('그림 서버로 가는 통로가 1분 안에 열리지 않음')
+                    time.sleep(2)
+        refs = {u: upload(u, sheet) for u in urls} if using else {}
+        sent = []
+        turn = itertools.cycle(urls)
+        for i in range(1, tries + 1):
+            for n, (k, p) in enumerate(jobs.items()):
+                u = next(turn)
+                body = {'prompt': graph(p, seed + 1000 * i + n, f'{k}_{i}', refs[u] if k in using else None, *size)}
+                sent.append((u, f'{k}_{i}', json.loads(call(u + '/prompt', json.dumps(body).encode()))['prompt_id']))
         end = time.time() + 3000
-        for (k, i), pid in ids.items():
-            while not (h := call(f'/history/{pid}').get(pid)):
+        for u, name, pid in sent:
+            while not (h := json.loads(call(f'{u}/history/{pid}')).get(pid)):
                 if time.time() > end:
                     sys.exit('그림이 50분 안에 끝나지 않음')
                 time.sleep(1)
             if not h['status'].get('completed'):
-                sys.exit(f'그림 실패 {k}_{i}: {json.dumps(h["status"])[-600:]}')
+                sys.exit(f'그림 실패 {name}: {json.dumps(h["status"])[-600:]}')
             f = next(v for o in h['outputs'].values() for v in o.get('images', []))
-            shutil.move(art / f['subfolder'] / f['filename'], art / f'{k}_{i}.png')
+            (art / f'{name}.png').write_bytes(call(f'{u}/view?filename={f["filename"]}&subfolder={f["subfolder"]}&type=output'))
     finally:
-        subprocess.run(['systemctl', '--user', 'stop', 'murim-comfy'])
+        if tunnel:
+            tunnel.terminate()
+        ssh(f'{path}/comfy.sh stop')
 
 
 def draw(build, out, plan, spec, ask):
@@ -85,6 +100,7 @@ def draw(build, out, plan, spec, ask):
     art.mkdir(exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     want = {'cover': spec['cover_en'], **{f'{c["n"]:02}': c['scene_en'] for c in spec['chapters']}}
+    sheet = art / 'sheet.png'  # 인물표. 60_art.json 의 with_sheet 에 적힌 그림이 참고한다
     full = lambda p: f'{p} {plan["art_style_en"]} {RULES}'
     schema = {'type': 'object', 'required': ['picks'], 'properties': {'picks': {'type': 'array', 'items': {
         'type': 'object', 'required': ['name', 'best', 'why', 'better_prompt_en'],
@@ -95,11 +111,11 @@ def draw(build, out, plan, spec, ask):
             return
         missing = {k: full(p) for k, p in todo.items() if not (art / f'{k}_{TRIES}.png').exists()}
         if missing:
-            render(missing, art)
+            render(missing, art, sheet, [k for k in missing if k in spec.get('with_sheet', [])])
         files = '\n'.join(f'{k}: ' + ', '.join(str(art / f'{k}_{i}.png') for i in range(1, TRIES + 1)) + f'\n  지시문: {p}' for k, p in todo.items())
         picks = ask(f'''소설 삽화 후보를 Read 로 하나씩 모두 열어 보고, 이름마다 가장 좋은 번호(1~{TRIES})를 골라라.
 떨어뜨릴 것: 손가락이나 팔다리가 이상한 것, 얼굴이 무너진 것, 글자 비슷한 무늬, 일본풍 옷과 칼, 현대 물건, 지시문과 다른 장면, 같은 사람이 둘.
-셋 다 못 쓰면 best 를 0 으로 하고 better_prompt_en 에 그 잘못을 피할 새 영어 지시문을 적어라(쓸 수 있으면 빈 글).
+모두 못 쓰면 best 를 0 으로 하고 better_prompt_en 에 그 잘못을 피할 새 영어 지시문을 적어라(쓸 수 있으면 빈 글).
 {files}''', '너는 책 삽화를 고르는 미술 편집자다. 엄격하게 본다.', schema, tools='Read')['picks']
         for p in picks:
             k, best = p['name'], p['best']

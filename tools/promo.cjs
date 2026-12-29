@@ -64,7 +64,7 @@ mkdirSync(out, { recursive: true })
   await sheet('4_이어읽기', '창을 닫아도 <b>읽던 곳부터</b>', '같은 기기, 같은 브라우저에서 이어집니다', four)
 
   await sheet('5_평과후속작', '별점, 평, <b>후속작 내주세요</b>', '바라는 사람이 모이면 후속작을 씁니다. 다 읽지 않아도 남길 수 있습니다', [
-    [await shot([1440, 830], book, async (p) => { await end(p); await p.locator('label[for=s5]').click() }), 'pc', 90, 262, 1270],
+    [await shot([1440, 890], book, async (p) => { await end(p); await p.locator('label[for=s5]').click() }), 'pc', 90, 250, 1240],
     [await shot(PHONE, book, end), 'phone', 1450, 246, 370]])
   await browser.close()
 })().catch((e) => { console.error(e); process.exit(1) })
