@@ -3,7 +3,7 @@
 그림마다 네 장을 그리고, Claude 가 직접 보고 하나를 고른다. 넷 다 못 쓰면 지시문을 고쳐 한 번 더 그린다.
 서버는 .gpu 한 줄(<ssh 이름>:<폴더>)에 적는다. 그 폴더의 comfy.sh 가 노는 카드에만 띄우고, 노는 카드가 없으면 그림을 미룬다.
 """
-import itertools, json, subprocess, sys, time, urllib.request, uuid
+import itertools, json, shutil, subprocess, sys, time, urllib.request, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -95,28 +95,51 @@ def render(jobs, art, sheet=None, using=(), tries=TRIES, size=(W, H), seed=0):
         ssh(f'{path}/comfy.sh stop')
 
 
+PICKS = {'type': 'object', 'required': ['picks'], 'properties': {'picks': {'type': 'array', 'items': {
+    'type': 'object', 'required': ['name', 'best', 'why', 'better_prompt_en'],
+    'properties': {'name': {'type': 'string'}, 'best': {'type': 'integer'}, 'why': {'type': 'string'}, 'better_prompt_en': {'type': 'string'}}}}}}
+EDITOR = '너는 책 삽화를 고르는 미술 편집자다. 엄격하게 본다.'
+
+
+def hero_sheet(art, plan, ask):
+    """주인공이 그림마다 같은 얼굴로 나오게 앞, 옆, 뒤를 한 장에 그린 인물표를 먼저 만든다. 넷 다 못 쓰면 인물표 없이 그린다"""
+    sheet = art / 'sheet.png'
+    if not sheet.exists():
+        if not (art / f'sheet_{TRIES}.png').exists():
+            render({'sheet': 'Character reference sheet of one single person shown three times side by side on plain cream paper: full body from the front, full body in side profile, full body from behind. '
+                    f'{plan["characters"][0]["look_en"]} Same person, same clothes, same proportions in all three views. No background, no props except those described. '
+                    'Style: bold black ink outlines with dry-brush edges, light grey washes, vermilion red is the only strong color. Stylized storybook illustration, not a photograph, not resembling any real person. '
+                    'Chinese Ming dynasty clothing and hair, never Japanese. No text, no letters, no labels, no frame.'}, art, size=(1216, 832))
+        files = ', '.join(str(art / f'sheet_{i}.png') for i in range(1, TRIES + 1))
+        best = ask(f'''소설 주인공의 인물표 후보를 Read 로 모두 열어 보고 가장 좋은 번호(1~{TRIES})를 골라라. name 은 sheet.
+생김새: {plan["characters"][0]["look_ko"]}
+떨어뜨릴 것: 세 모습이 같은 사람으로 안 보이는 것, 손발이 이상한 것, 일본풍 옷과 칼, 글자. 한눈에 기억되는 얼굴을 높이 친다. 모두 못 쓰면 0.
+{files}''', EDITOR, PICKS, tools='Read')['picks'][0]['best']
+        if not 1 <= best <= TRIES:
+            return None
+        shutil.copy(art / f'sheet_{best}.png', sheet)
+    return sheet
+
+
 def draw(build, out, plan, spec, ask):
     art = build / 'art'
     art.mkdir(exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     want = {'cover': spec['cover_en'], **{f'{c["n"]:02}': c['scene_en'] for c in spec['chapters']}}
-    sheet = art / 'sheet.png'  # 인물표. 60_art.json 의 with_sheet 에 적힌 그림이 참고한다
     full = lambda p: f'{p} {plan["art_style_en"]} {RULES}'
-    schema = {'type': 'object', 'required': ['picks'], 'properties': {'picks': {'type': 'array', 'items': {
-        'type': 'object', 'required': ['name', 'best', 'why', 'better_prompt_en'],
-        'properties': {'name': {'type': 'string'}, 'best': {'type': 'integer'}, 'why': {'type': 'string'}, 'better_prompt_en': {'type': 'string'}}}}}}
     for again in (False, True):
         todo = {k: p for k, p in want.items() if not (out / f'{k}.webp').exists()}
         if not todo:
             return
         missing = {k: full(p) for k, p in todo.items() if not (art / f'{k}_{TRIES}.png').exists()}
         if missing:
-            render(missing, art, sheet, [k for k in missing if k in spec.get('with_sheet', [])])
+            sheet = hero_sheet(art, plan, ask)
+            render(missing, art, sheet, [k for k in missing if sheet and k in spec['with_sheet']])
         files = '\n'.join(f'{k}: ' + ', '.join(str(art / f'{k}_{i}.png') for i in range(1, TRIES + 1)) + f'\n  지시문: {p}' for k, p in todo.items())
         picks = ask(f'''소설 삽화 후보를 Read 로 하나씩 모두 열어 보고, 이름마다 가장 좋은 번호(1~{TRIES})를 골라라.
-떨어뜨릴 것: 손가락이나 팔다리가 이상한 것, 얼굴이 무너진 것, 글자 비슷한 무늬, 일본풍 옷과 칼, 현대 물건, 지시문과 다른 장면, 같은 사람이 둘.
+떨어뜨릴 것: 손가락이나 팔다리가 이상한 것, 얼굴이 무너진 것, 글자 비슷한 무늬, 일본풍 옷과 칼, 현대 물건(손잡이 달린 잔, 유리 등), 지시문과 다른 장면, 같은 사람이 둘, 주인공 아닌 사람이 주인공 얼굴을 한 것, 표지에서 사람 머리가 위쪽 3분의 1에 걸리는 것(제목에 덮인다).
 모두 못 쓰면 best 를 0 으로 하고 better_prompt_en 에 그 잘못을 피할 새 영어 지시문을 적어라(쓸 수 있으면 빈 글).
-{files}''', '너는 책 삽화를 고르는 미술 편집자다. 엄격하게 본다.', schema, tools='Read')['picks']
+{files}''', EDITOR, PICKS, tools='Read')['picks']
         for p in picks:
             k, best = p['name'], p['best']
             if k not in todo:

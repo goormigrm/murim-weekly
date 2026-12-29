@@ -97,7 +97,7 @@ REVIEW = obj(
     problems=arr(obj(ch=I, severity=I, quote=S, issue=S, fix=S)),
     rewrite=arr(obj(ch=I, instruction=S)))
 EDITS = obj(edits=arr(obj(ch=I, old=S, new=S)))
-ART = obj(cover_en=S, chapters=arr(obj(n=I, scene_en=S, alt_ko=S), minItems=CHAPTERS, maxItems=CHAPTERS), cover_alt_ko=S)
+ART = obj(cover_en=S, chapters=arr(obj(n=I, scene_en=S, alt_ko=S), minItems=CHAPTERS, maxItems=CHAPTERS), cover_alt_ko=S, with_sheet=arr(S))
 
 
 def shelf():
@@ -196,7 +196,7 @@ pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어�
 {chr(10).join('- ' + d for d in choice['demands'])}{prev}
 
 지킬 것
-- 인물은 다섯에서 일곱. voice 에는 그 사람만의 말버릇, 낱말, 하지 않는 말을 적는다.
+- 인물은 다섯에서 일곱, 첫째가 주인공. voice 에는 그 사람만의 말버릇, 낱말, 하지 않는 말을 적는다.
 - clues 는 여섯 개 이상. 큰 반전에는 단서가 셋 이상. meaning_before 는 처음 볼 때의 뜻, meaning_after 는 나중에 바뀐 뜻.
 - chapters 의 beats 는 장마다 다섯에서 일곱. 누가 무엇을 하고 무엇이 달라지는지. 장 제목은 답을 흘리지 않는 구체적인 사물이나 말.
 - blurb 는 첫 화면에 표지와 나란히 놓이는 글(짧은 문장 네 개, 모두 130자 안팎, 누가 무엇을 잃게 생겼는지로 시작해 물음으로 끝남, 반전을 흘리지 않음). logline 은 한 문장(60자 안팎, 반전을 흘리지 않음). tags 는 세 개.
@@ -265,9 +265,11 @@ rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇�
 - 한 그림에 인물은 많아야 둘. 인물이 나오면 정해 둔 겉모습 문구(look_en)를 그대로 넣는다. 얼굴 정면보다 자세, 뒷모습, 실루엣, 풍경 속의 작은 사람.
 - 낱말을 늘어놓지 말고 이어지는 문장으로 쓴다. 누가 무엇을 하는지 -> 어디인지 -> 눈에 띄는 사물 하나 -> 빛이 어디서 오는지 순서로 네댓 문장.
 - 표지는 무협 단행본 표지처럼. 주인공 한 사람의 가장 센 자세(뒤에서 비치는 달이나 해, 바람에 날리는 옷자락과 머리), 멀리 산이나 누각. 이 이야기에만 있는 사물 하나를 반드시 곁에 둔다.
-- 위쪽 3분의 1은 붓글씨 제목이 놓일 자리다. 안개나 빈 하늘로 비운다.
+- 위쪽 3분의 1은 붓글씨 제목이 놓일 자리다. 안개나 빈 하늘로 비운다. 표지는 위쪽 5분의 2를 비운다: 사람은 머리끝까지 그림 아래쪽 5분의 3 안에 들어간다고 적는다.
 - 구도(가까이/멀리, 위에서/아래에서), 때, 날씨를 장마다 다르게 한다. 열 장이 서로 다른 구도여야 한다.
 - 글자, 간판, 편지, 현판, 손 클로즈업, 피와 잔혹한 모습은 넣지 않는다. 세로 그림이다. 중국 명나라 풍의 옷과 건물이다. 일본풍이 되지 않게 한다.
+- 모델이 요즘 물건으로 잘못 그리기 쉬운 것은 생김새를 적는다(찻잔은 손잡이 없는 작은 사발, 등잔은 기름 접시, 칼은 곧은 양날 검).
+- with_sheet 에는 주인공(characters 의 첫째)이 나오는 그림의 이름을 모두 적는다: "cover", "01" ~ "10". 이 그림들은 주인공 인물표를 보고 그린다.
 - 화풍 문구는 내가 뒤에 붙이니 쓰지 않는다. alt_ko 는 앞을 못 보는 독자를 위한 한 문장 설명.
 설계: {json.dumps({k: plan[k] for k in ('title', 'theme', 'characters', 'places')}, ensure_ascii=False)}
 
