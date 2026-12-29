@@ -26,11 +26,14 @@ const cases = {
     await p.goto(SITE); await p.waitForSelector('.now')
     await p.click('.now .cover'); await p.waitForURL(/read\.html/); await p.goBack(); await p.waitForSelector('.now')
     await p.click('.now .go'); await p.waitForURL(/read\.html/); await calm(p); await p.click('.bar a'); await p.waitForSelector('.now')
-    for (const href of await p.locator('.grid a').evaluateAll((a) => a.map((e) => e.href))) { await open(p, href); assert.ok(await page(p) >= 1) }
-    assert.equal(await p.locator('.foot').count(), await p.locator('.foot').count())
+    if (await p.locator('.more').count()) { await p.click('.more'); const n = await p.locator('#all button').count(); await p.locator('#all button').last().click(); assert.ok(n > 6 && !await p.locator('#all').isVisible()); await p.click('.now .go'); await p.waitForURL(/read\.html/); await p.goBack(); await p.waitForSelector('.now') }
+    for (let i = 0; i < await p.locator('.row button:not(.more)').count(); i++) {
+      await p.locator('.row button').nth(i).click(); const name = await text(p, '.row [aria-pressed=true] strong')
+      assert.equal(await text(p, '.now h2'), name); await p.click('.now .go'); await calm(p); assert.ok((await p.title()).includes(name)); await p.goBack(); await p.waitForSelector('.now')
+    }
   }],
   '책장: 자유 배포와 허락 알림': [PHONE, async (p) => {
-    await p.goto(SITE); await p.waitForSelector('.foot .free')
+    await p.goto(SITE); await p.waitForSelector('.now'); assert.match(await text(p, '.foot'), /팔지 않습니다.*옮겨도 됩니다/); await p.click('.foot button'); assert.ok(await p.locator('#notice').isVisible())
     const t = await text(p, '.foot'); for (const w of ['돈을 받지 않습니다', '저작권을 주장하지 않습니다', '나누어도 됩니다', '허락을 받아']) assert.ok(t.includes(w), w)
   }],
   '글꼴: 줄인 글꼴에 빠진 글자가 없다': [PC, async (p) => {
@@ -114,7 +117,7 @@ const cases = {
     const q = await ctx.newPage(); await open(q); assert.equal(await count(q), at); await q.close()
   }],
   '이어 읽기: 책마다 따로': [PC, async (p) => {
-    const other = await p.goto(SITE).then(() => p.waitForSelector('.now')).then(() => p.locator('.grid a').first().getAttribute('href').catch(() => null)); if (!other) return '책이 한 권뿐이라 건너뜀'
+    const other = await p.goto(SITE).then(() => p.waitForSelector('.now')).then(() => p.locator('.row button').nth(1).click({ timeout: 2000 })).then(() => p.locator('.now .go').getAttribute('href')).catch(() => null); if (!other) return '책이 한 권뿐이라 건너뜀'
     await open(p); for (let i = 0; i < 4; i++) await press(p, 'ArrowRight'); await open(p, SITE + other); assert.equal(await page(p), 1); await open(p); assert.equal(await page(p), 5)
   }],
   '다 읽은 뒤: 다시 읽기는 처음부터': [PC, async (p) => {
@@ -160,7 +163,7 @@ const cases = {
   '없는 책 주소: 책장으로 보낸다': [PC, async (p) => { await p.goto(SITE + 'read.html?b=1999w01'); await p.waitForSelector('.now'); await p.goto(SITE + 'read.html'); await p.waitForSelector('.now') }, true],
   '화면 여덟 가지: 모든 쪽에서 글이 잘리지 않는다': [PC, async (p) => {
     for (const [width, height] of [[320, 568], [360, 740], [412, 915], [844, 390], [768, 1024], [1024, 768], [1366, 768], [1920, 1080]]) {
-      await p.setViewportSize({ width, height }); await p.goto(SITE); await p.waitForSelector('.now'); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width} 책장이 옆으로 넘침`)
+      await p.setViewportSize({ width, height }); await p.goto(SITE); await p.waitForSelector('.now'); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width} 책장이 옆으로 넘침`); assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight), `${width}x${height} 책장을 내려야 한다`)
       await open(p); const n = await total(p)
       const bad = await p.evaluate(async (n) => { const v = document.getElementById('view'), bad = []; for (let i = 0; i < n; i++) { v.scrollTo({ left: i * v.clientWidth, behavior: 'instant' }); const b = v.getBoundingClientRect(); for (const e of document.querySelectorAll('#flow p, .plate h2, .book .title')) for (const r of e.getClientRects()) if (r.right > b.left + 1 && r.left < b.right - 1 && (r.bottom > b.bottom + 1 || r.left < b.left - 1 || r.right > b.right + 1)) bad.push(`${i + 1}쪽 ${e.textContent.slice(0, 20)}`) } return bad }, n)
       assert.deepEqual(bad, [], `${width}x${height}`)

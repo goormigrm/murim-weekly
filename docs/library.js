@@ -8,29 +8,36 @@ const action = (b) => {
   return !pos?.page ? '읽기' : pos.done ? '다시 읽기' : `이어 읽기 ${pos.pct}%`
 }
 
-const facts = (b) => el('p.facts', { id: 'f' + b.id }, el('span', {}, `약 ${b.minutes}분`), b.sequel ? el('span', {}, '후속작 나옴') : null)
 /** 별점과 후속작 바람은 서버가 대답하면 덧붙인다. 책은 기다리지 않고 먼저 놓는다 */
-call('/stats').then((stats) => {
-  for (const b of shelf.books) {
-    const s = stats?.[b.id], p = document.getElementById('f' + b.id)
-    if (s?.n) p.children[0].after(el('span', {}, `★ ${s.avg.toFixed(1)} (${s.n}명)`))
-    if (s?.votes && !b.sequel) p.append(el('span', {}, `후속작 바람 ${s.votes}/${shelf.sequelAt}`))
-  }
-}).catch(() => {})
+let stats = null
+const facts = (b) => {
+  const s = stats?.[b.id]
+  return [`약 ${b.minutes}분`, s?.n && `★ ${s.avg.toFixed(1)} (${s.n}명)`, b.sequel ? '후속작 나옴' : s?.votes && `후속작 바람 ${s.votes}/${shelf.sequelAt}`]
+    .filter(Boolean).map((t) => el('span', {}, t))
+}
 
-const [now, ...past] = shelf.books
-if (!now) main.replaceChildren(el('p.note', {}, '첫 이야기를 쓰는 중입니다.'))
-else {
-  const href = (b) => `read.html?b=${b.id}`
+/** 고른 책 한 권을 펼쳐 놓는다. 지난 책은 지우지 않고 아래에 꽂아 두며, 누르면 그 책으로 바뀐다 */
+const RECENT = 6 // 이보다 많으면 '모두 보기'로 서가를 편다
+const all = document.getElementById('all')
+let picked = shelf.books[0]
+const spine = (b) => el('li', {}, el('button', { ariaPressed: b === picked, onclick() { all.hidePopover(); picked = b; show(); main.querySelector('.go').focus() } },
+  cover(b, 'span', true), el('span', {}, el('strong', {}, b.title), el('small', {}, action(b)))))
+function show() {
+  const b = picked, href = `read.html?b=${b.id}`, n = shelf.books.length
   main.replaceChildren(
     el('section.now', {},
-      el('a.cover', { href: href(now), ariaLabel: `${now.title} 읽기` }, cover(now)),
-      el('h2', {}, now.title),
-      el('div.start', {}, facts(now), el('a.go', { href: href(now) }, action(now))),
-      el('p.blurb', {}, now.blurb.replace(/([.?!]["'”’]?) +/g, '$1\n')),
-      now.note ? el('p.fan', {}, now.note.replace(/([.]) +/g, '$1\n')) : null),
-    ...(past.length ? [el('h2.past', {}, '지난 이야기'), el('ul.grid', {}, ...past.map((b) =>
-      el('li', {}, el('a', { href: href(b) }, cover(b), el('strong', {}, b.title), el('span.logline', {}, b.logline), facts(b), el('span.mini', {}, action(b))))))] : []))
+      el('a.cover', { href, ariaLabel: `${b.title} 읽기` }, cover(b)),
+      el('div.about', {},
+        el('h2', {}, b.title),
+        el('p.blurb', {}, b.blurb.replace(/([.?!]["'”’]?) +/g, '$1\n')),
+        el('div.start', {}, el('a.go', { href }, action(b)), el('p.facts', {}, ...facts(b))))),
+    ...(n > 1 ? [el('ul.row', { ariaLabel: '모든 이야기' }, ...shelf.books.slice(0, RECENT).map(spine),
+      n > RECENT ? el('li', {}, el('button.more', { popoverTargetElement: all }, '모두 보기', el('small', {}, `${n}편`))) : null)] : []))
+  all.replaceChildren(el('h2', {}, '모든 이야기'), el('ul', {}, ...shelf.books.map(spine)))
 }
-document.querySelector('.foot').append(el('p.free', {}, FREE))
+if (picked) {
+  show()
+  call('/stats').then((s) => { stats = s; main.querySelector('.facts').replaceChildren(...facts(picked)) }).catch(() => {})
+} else main.replaceChildren(el('p.note', {}, '첫 이야기를 쓰는 중입니다.'))
+document.getElementById('notice').textContent = FREE
 tell('/visit')

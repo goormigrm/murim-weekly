@@ -199,7 +199,7 @@ pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어�
 - 인물은 다섯에서 일곱. voice 에는 그 사람만의 말버릇, 낱말, 하지 않는 말을 적는다.
 - clues 는 여섯 개 이상. 큰 반전에는 단서가 셋 이상. meaning_before 는 처음 볼 때의 뜻, meaning_after 는 나중에 바뀐 뜻.
 - chapters 의 beats 는 장마다 다섯에서 일곱. 누가 무엇을 하고 무엇이 달라지는지. 장 제목은 답을 흘리지 않는 구체적인 사물이나 말.
-- blurb 는 책 뒤표지 글(200자 안팎, 반전을 흘리지 않음). logline 은 한 문장(60자 안팎, 반전을 흘리지 않음). tags 는 세 개.
+- blurb 는 첫 화면에 표지와 나란히 놓이는 글(짧은 문장 네 개, 모두 130자 안팎, 누가 무엇을 잃게 생겼는지로 시작해 물음으로 끝남, 반전을 흘리지 않음). logline 은 한 문장(60자 안팎, 반전을 흘리지 않음). tags 는 세 개.
 - accent 는 이 작품의 색(#rrggbb, 흰 글자를 올려도 읽히는 어두운 색).
 - art_style_en 은 이 작품만의 분위기를 영어 한 문장으로(날씨, 때, 보조색 하나). 먹과 주홍의 수묵화라는 바탕 화풍은 정해져 있으니 쓰지 않는다. look_en 은 인물의 나이, 머리, 옷 색, 지닌 물건을 영어 한 문장으로(모든 그림에 똑같이 넣을 문구).
 - narration 은 시점, 시제, 문장의 온도.
@@ -316,6 +316,8 @@ def publish(book, plan, chs, art, prev_id):
             'chars': n, 'minutes': round(n / 600), 'date': datetime.date.today().isoformat(), 'cover': has('cover.webp'), 'coverAlt': art['cover_alt_ko']}
     if prev_id:
         meta['prequel'] = prev_id
+    if meta['cover']:  # 서가에 꽂히는 작은 표지
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', d / 'cover.webp', '-vf', 'scale=240:-2', '-c:v', 'libwebp', '-quality', '60', d / 'small.webp'], check=True)
     note = ' '.join(l[2:] for l in brief_of(book).splitlines() if l.startswith('> '))
     if note:
         meta['note'] = note
