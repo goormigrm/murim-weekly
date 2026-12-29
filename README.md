@@ -1,5 +1,7 @@
 # 주간강호
 
+**[소설 읽으러 가기](https://goormigrm.github.io/murim-weekly/)** · [관리자 화면](https://murim-weekly.1117tkdrms.workers.dev/) (몇 사람이 얼마나 읽었는지, 누구나 볼 수 있음)
+
 한 시간에 다 읽는 무협 판타지 소설.
 글은 Claude, 그림은 FLUX.2 klein 4B 가 만듭니다.
 
@@ -15,6 +17,7 @@
 | `briefs/<작품번호>-그림.md` | 다른 PC 나 웹 그림 서비스에서 삽화를 그려 올 때 쓰는 지시문 |
 | `notice/공지글-모음.md` | 게시판에 올릴 공지글과 사진 |
 | `tools/weekly.py` | 기획, 설계, 집필, 비평, 다시 쓰기, 교정, 그림, 발행 |
+| `tools/fonts.py` | 그 책에 나오는 글자만 담은 작은 글꼴을 만들어 빨리 열리게 함(발행할 때 저절로) |
 | `tools/ink.cjs` | 첫 화면과 표지, 새 그림이 없는 자리의 수묵화를 코드로 그림 |
 | `worker/` | 평, 별점, 후속작 바람, 읽은 양을 받는 서버와 관리자 화면(Cloudflare Workers) |
 | `systemd/` | 연재를 시작한 뒤 쓰는 토요일 새벽 예약 |
@@ -23,4 +26,5 @@
 - 파이프라인: `python3 tools/check.py`
 - 서버: `cd worker && npx wrangler dev --port 8798 --var ADMIN_KEY:test-key-0123456789` 를 띄우고 `node check.mjs`
 - 화면: 사이트를 8080 에 띄우고 `node tools/e2e.cjs <그림 폴더> <작품번호>`
+- 여는 속도: `node tools/speed.cjs <작품번호>` (휴대폰 회선 흉내)
 - 눌러 보기: `node tools/cases.cjs <그림 폴더> <작품번호> [시험 이름 일부]` (단추, 목차, 밀기, 이어 읽기, 서버가 죽었을 때 등)

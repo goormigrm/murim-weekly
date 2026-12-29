@@ -5,7 +5,8 @@ const view = $('view'), flow = $('flow'), after = $('after')
 const id = new URLSearchParams(location.search).get('b') ?? ''
 const entry = shelf.books.find((b) => b.id === id)
 if (!entry) location.replace('./')
-const book = await fetch(`books/${entry.id}/book.json`, { cache: 'no-cache' }).then((r) => r.json())
+const book = await early.book.then((r) => r.json())
+await early.fonts // 이 책의 글꼴 표가 먼저 있어야 조각 글꼴을 헛받지 않는다
 document.title = `${book.title} | 주간강호`
 history.scrollRestoration = 'manual'
 
@@ -17,13 +18,19 @@ const front = el('div.plate.front', {}, cover(entry, 'div'))
 flow.append(front)
 const paras = [front] // 문단 요소. 읽던 자리는 문단 번호로 기억한다
 const chapters = book.chapters.map((c, i) => {
-  const open = el('header.plate.' + (c.image ? 'art' : 'ink'), {}, el('img', { src: c.image ? `books/${id}/${c.image}` : ink(id, i), alt: c.image ? c.alt : '', decoding: 'async' }),
+  const img = el('img', { alt: c.image ? c.alt : '', decoding: 'async' })
+  const open = el('header.plate.' + (c.image ? 'art' : 'ink'), {}, img,
     el('h2', {}, el('small', {}, `${i + 1}장`), c.title))
   const ps = c.text.map((t) => (t === '* * *' ? el('p.brk', {}, '＊') : el('p', {}, quotes(t))))
   flow.append(open, ...ps)
   paras.push(open, ...ps)
-  return { title: c.title, open }
+  return { title: c.title, open, img, src: c.image ? `books/${id}/${c.image}` : ink(id, i) }
 })
+/** 그림은 n 쪽이 든 장과 그 다음 장 것만 받는다 */
+function bring(n) {
+  const i = chapters.findLastIndex((c) => c.from <= n)
+  for (const c of chapters.slice(Math.max(i, 0), i + 2)) if (!c.img.src) c.img.src = c.src
+}
 
 // ---------- 쪽 나누기 ----------
 const pos = store.get('pos:' + id, {})
@@ -63,6 +70,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)')
 let goal = 0 // 넘어가는 중에 또 눌러도 한 쪽씩 더 가게
 function go(n, now) {
   goal = Math.min(Math.max(n, 0), pages)
+  bring(goal)
   if (!moving) mark(goal) // 넘어가는 사이에 글꼴이 도착해 쪽을 다시 짜도 가려던 곳으로 간다
   view.scrollTo({ left: goal * W, behavior: now || still.matches || Math.abs(goal - page) > 3 ? 'instant' : 'smooth' })
 }
@@ -85,12 +93,13 @@ function mark(n) {
 function settle() {
   if (moving) return
   page = goal = Math.round(view.scrollLeft / W)
+  bring(page)
   mark(page)
   store.set('pos:' + id, pos)
   touched = Date.now()
   if (!atEnd && !seen.has(page)) { seen.add(page); turned++ } // 멈춰서 본 서로 다른 쪽만 센다
   $('where').textContent = atEnd ? book.title : (chapters.findLast((c) => c.from <= page) ?? book).title
-  $('count').textContent = atEnd ? '평' : `${page + 1} / ${pages}`
+  $('count').textContent = atEnd ? '평점' : `${page + 1} / ${pages}`
   $('fill').style.width = (Math.min(page, pages) / pages) * 100 + '%'
   $('prev').disabled = page === 0
   $('next').disabled = atEnd
@@ -159,7 +168,7 @@ document.fonts.addEventListener('loadingdone', layout) // 글꼴이 늦게 오�
 view.focus({ preventScroll: true })
 call('/open', { book: id, reader: readerId() }).catch(() => {})
 
-// ---------- 평, 별점, 후속작 (책 끝에 있고, 위의 '평' 으로 언제든 온다) ----------
+// ---------- 평, 별점, 후속작 (책 끝에 있고, 위의 '평점' 으로 언제든 온다) ----------
 async function ending() {
   const box = el('div.end', {}, el('h2', {}, pos.done ? '끝까지 읽으셨습니다' : '이 이야기, 어떠셨습니까'),
     pos.done ? null : el('button.back', { onclick: () => go(pos.pages === pages ? pos.page : pageOf(paras[pos.p]), true) }, '읽던 곳으로 돌아가기'))

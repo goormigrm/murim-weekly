@@ -25,8 +25,10 @@ assert.ok(d.reviews.every((r) => r.text.length <= 500 && !('reader' in r)), '이
 assert.deepEqual((await get('/stats'))[book], { n: 2, avg: 4.5, votes: 1 })
 
 // 접속과 읽은 양
-const admin = (key = 'test-key-0123456789') => fetch(API + '/', { headers: { authorization: 'Basic ' + btoa('x:' + key) } })
-assert.equal((await fetch(API + '/')).status, 401, '비밀번호 없이는 못 본다')
+const admin = (key = 'test-key-0123456789') => fetch(API + '/admin', { headers: { authorization: 'Basic ' + btoa('x:' + key) } })
+assert.equal((await fetch(API + '/admin')).status, 401, '비밀번호 없이는 못 들어간다')
+const open = await fetch(API + '/')
+assert.ok(open.status === 200 && !(await open.text()).includes('<button'), '누구나 보되 지우기 단추는 없다')
 assert.equal((await admin('test-key-0123456780')).status, 401)
 const beacon = (path, body) => post(path, body, { origin: site.origin, 'content-type': 'text/plain;charset=UTF-8' }) // sendBeacon 이 보내는 꼴
 const c = { book, reader: crypto.randomUUID() }
@@ -42,6 +44,7 @@ assert.ok(!html.includes('<img') && !html.includes(a.reader), '평의 꺾쇠는 
 
 const del = (key, origin) => fetch(API + '/remove', { method: 'POST', redirect: 'manual', headers: { origin, authorization: 'Basic ' + btoa('x:' + key), 'content-type': 'application/x-www-form-urlencoded' }, body: 'id=' + d.reviews[0].id }).then((r) => r.status)
 assert.equal(await del('wrong', API), 401)
+assert.equal((await fetch(API + '/remove', { method: 'POST', headers: { origin: API, 'content-type': 'application/x-www-form-urlencoded' }, body: 'id=' + d.reviews[0].id })).status, 401, '비밀번호 없이는 못 지운다')
 assert.equal(await del('test-key-0123456789', 'https://evil.example'), 403, '다른 사이트가 시킨 지우기는 막는다')
 assert.equal(await del('test-key-0123456789', API), 303)
 d = await get('/reviews?book=' + book)

@@ -3,7 +3,8 @@
 // 배포 (worker 폴더에서):
 //   npx wrangler deploy                    -> https://murim-weekly.<계정>.workers.dev 를 docs/books/index.json 의 "api" 에 적는다
 //   npx wrangler secret put ADMIN_KEY      # 관리자 화면 비밀번호 (16자 넘게)
-// 관리자 화면: https://murim-weekly.<계정>.workers.dev/ 를 열고 비밀번호 칸에 ADMIN_KEY (아이디는 아무거나). 접속, 읽은 양, 평 지우기
+// 관리자 화면: https://murim-weekly.<계정>.workers.dev/ 는 누구나 본다(접속, 읽은 양, 평). 1분에 한 번 새로 센다
+// 평 지우기: 그 뒤에 /admin 을 붙여 열고 비밀번호 칸에 ADMIN_KEY (아이디는 아무거나)
 // 시험: npx wrangler dev --port 8798 --var ADMIN_KEY:test-key -> node check.mjs
 //
 // 로그인이 없다. 브라우저마다 만든 이름표(UUID)로 한 사람 한 표를 지키고, 이름표와 IP 는 밖으로 내보내지 않는다.
@@ -14,6 +15,7 @@ const SITES = ['https://goormigrm.github.io', 'http://localhost:8080']
 const PER_IP = 3000 // 한 주소에서 하루에 새로 생기는 사람과 (사람, 책) 수. 휴대폰은 통신사 주소 하나를 여럿이 나눠 쓰므로 넉넉히
 const BOOK = /^\d{4}w\d{2}$/
 const READER = /^[0-9a-f-]{36}$/
+let counted = { at: 0 } // 누구나 여는 화면이라 셈을 1분 동안 다시 쓴다
 const day = (t = Date.now()) => new Date(t + 9 * 3600_000).toISOString().slice(0, 10)
 
 export class Store extends DurableObject {
@@ -130,18 +132,22 @@ export default {
     const route = `${req.method} ${url.pathname}`
     if (route === 'GET /stats') return reply(await db.stats())
     if (route === 'GET /reviews') return reply(BOOK.test(url.searchParams.get('book')) ? await db.list(url.searchParams.get('book')) : { error: '없는 책입니다.' })
-    if (route === 'GET /' || route === 'POST /remove') {
+    if (route === 'GET /admin' || route === 'POST /remove') {
       let given = ''
       try { given = atob((req.headers.get('authorization') ?? '').replace(/^Basic /, '')).replace(/^[^:]*:/, '') } catch { /* 빈 비밀번호로 친다 */ }
       if (!(env.ADMIN_KEY?.length >= 16) || !(await same(given, env.ADMIN_KEY)))
-        return new Response('관리자만 볼 수 있습니다', { status: 401, headers: { 'content-type': 'text/plain; charset=utf-8', 'www-authenticate': 'Basic realm="murim-weekly", charset="UTF-8"', 'cache-control': 'no-store' } })
+        return new Response('평은 관리자만 지울 수 있습니다', { status: 401, headers: { 'content-type': 'text/plain; charset=utf-8', 'www-authenticate': 'Basic realm="murim-weekly", charset="UTF-8"', 'cache-control': 'no-store' } })
       if (route === 'POST /remove') {
         if (origin !== url.origin) return reply({ error: '관리자 화면에서만 지울 수 있습니다.' }, 403) // 다른 사이트가 시켜서 보내는 것을 막는다
         await db.remove(Number((await req.formData()).get('id')))
-        return new Response(null, { status: 303, headers: { location: '/' } })
+        return new Response(null, { status: 303, headers: { location: '/admin' } })
       }
+    }
+    if (route === 'GET /' || route === 'GET /admin') {
+      const keeper = route === 'GET /admin' // 위에서 비밀번호를 확인했다
+      if (keeper || Date.now() - counted.at > 60_000) counted = { at: Date.now(), report: await db.report() }
       const shelf = await fetch(SITES[0] + '/murim-weekly/books/index.json').then((r) => r.json()).catch(() => ({ books: [] }))
-      return new Response(page(await db.report(), Object.fromEntries(shelf.books.map((b) => [b.id, b.title]))), {
+      return new Response(page(counted.report, Object.fromEntries(shelf.books.map((b) => [b.id, b.title])), keeper), {
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" },
       })
     }

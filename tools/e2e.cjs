@@ -20,7 +20,7 @@ const calm = async (p) => {
   const browser = await chromium.launch()
   const { api } = await (await fetch(SITE + 'books/index.json')).json()
   const admin = await (await browser.newContext({ httpCredentials: { username: 'x', password: 'test-key-0123456789' }, viewport: { width: 1100, height: 1000 } })).newPage()
-  const counted = async () => { await admin.goto(api); return Number((await admin.locator('.tile').last().textContent()).match(/읽은 쪽([\d,]+)쪽/)[1].replace(/,/g, '')) }
+  const counted = async () => { await admin.goto(api + '/admin'); return Number((await admin.locator('.tile').last().textContent()).match(/읽은 쪽([\d,]+)쪽/)[1].replace(/,/g, '')) }
   const first = await counted()
   for (const [name, opt] of Object.entries(views)) {
     const ctx = await browser.newContext(opt)

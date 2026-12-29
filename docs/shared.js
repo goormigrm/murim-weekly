@@ -13,7 +13,7 @@ export function readerId() {
   return id
 }
 
-export const shelf = await fetch('books/index.json', { cache: 'no-cache' }).then((r) => r.json())
+export const shelf = await early.shelf // html 머리에서 미리 부른다
 
 /** 평과 후속작 서버. 주소가 없으면 null 을 돌려준다. */
 export async function call(path, body) {

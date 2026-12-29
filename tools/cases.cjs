@@ -33,6 +33,11 @@ const cases = {
     await p.goto(SITE); await p.waitForSelector('.foot .free')
     const t = await text(p, '.foot'); for (const w of ['돈을 받지 않습니다', '저작권을 주장하지 않습니다', '나누어도 됩니다', '허락을 받아']) assert.ok(t.includes(w), w)
   }],
+  '글꼴: 줄인 글꼴에 빠진 글자가 없다': [PC, async (p) => {
+    const extra = []; p.on('request', (r) => { if (/vendor\/.*woff2/.test(r.url())) extra.push(r.url()) })
+    await p.goto(SITE); await p.waitForSelector('.now'); await open(p); for (let i = 0; i < 4; i++) await press(p, 'ArrowRight'); await p.waitForTimeout(500)
+    assert.deepEqual(extra, [], 'python3 tools/fonts.py 를 다시 돌린다')
+  }],
   '넘기기: 오른쪽, 왼쪽, 가운데 누르기': [PHONE, async (p) => {
     await open(p); const b = await p.locator('#view').boundingBox(), tap = async (x) => { await p.touchscreen.tap(b.x + b.width * x, b.y + b.height / 2); await calm(p) }
     await tap(0.9); await tap(0.9); await tap(0.9); assert.equal(await page(p), 4)
@@ -69,7 +74,7 @@ const cases = {
     for (const ms of [0, 40, 120, 250, 400]) { await p.keyboard.press('ArrowRight'); await arrive(ms); assert.equal(await page(p), ++n, `넘기고 ${ms}ms 뒤`) }
     const names = await p.locator('#toc li button').allTextContents()
     for (const i of [7, 2]) { await p.click('button[popovertarget=toc]'); await p.locator('#toc li button').nth(i).click(); await arrive(0); assert.equal(await text(p, '#where'), names[i], '목차') }
-    await p.click('#say'); await arrive(0); assert.equal(await count(p), '평')
+    await p.click('#say'); await arrive(0); assert.equal(await count(p), '평점')
     await p.click('.back'); await arrive(0); assert.equal(await text(p, '#where'), names[2], '읽던 곳으로')
   }],
   '글 고르기: 끌어서 고르는 중에는 넘어가지 않는다': [PC, async (p) => {
@@ -83,6 +88,7 @@ const cases = {
       await p.click('button[popovertarget=toc]'); await p.locator('#toc li button').nth(i).click(); await calm(p)
       assert.equal(await p.locator('#toc').isVisible(), false, '누르면 닫힌다'); assert.equal(await text(p, '#where'), name)
       const seen = await p.locator('.plate h2').nth(i).evaluate((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth }); assert.ok(seen, `${i + 1}장 그림이 보인다`)
+      await p.waitForFunction((n) => document.querySelectorAll('.plate:not(.front) > img')[n].naturalWidth, i) // 그림은 그 장에 가야 받는다
     }
     await p.click('button[popovertarget=toc]'); await p.screenshot({ path: `${out}/목차.png` }); await p.keyboard.press('Escape'); assert.equal(await p.locator('#toc').isVisible(), false)
     await p.click('button[popovertarget=toc]'); await p.touchscreen.tap(30, 600); assert.equal(await p.locator('#toc').isVisible(), false, '바깥을 누르면 닫힌다')
@@ -119,13 +125,13 @@ const cases = {
     await open(p); await p.click('#say'); await p.waitForSelector('form.review'); await p.click('form.review .go'); await p.waitForTimeout(500); assert.equal(await text(p, '.say'), '')
     for (const n of [1, 5, 3]) { await p.click(`label[for=s${n}]`); assert.ok(await p.locator('#s' + n).isChecked()) }
     const mark = 'ㄱ' + Date.now(); await p.fill('textarea', mark + '<script>alert(1)</script>' + '가'.repeat(600).slice(0, 440)); await p.fill('input[name=nick]', '붉은 얼굴'); await p.click('form.review .go'); await p.waitForFunction(() => document.querySelector('.say').textContent.includes('남겼습니다'))
-    assert.ok((await text(p, '.reviews')).includes(mark + '<script>'))
+    await p.waitForFunction((m) => document.querySelector('.reviews').textContent.includes(m), mark + '<script>') // 목록은 남긴 뒤에 다시 받아 온다
     await p.click('label[for=s5]'); await p.fill('textarea', mark + ' 고침'); await p.click('form.review .go'); await p.waitForFunction((m) => document.querySelector('.reviews').textContent.includes(m), mark + ' 고침')
     assert.equal((await text(p, '.reviews')).split(mark).length, 2, '한 사람 한 줄')
   }],
   '평: 글 칸에서 화살표를 눌러도 쪽이 안 넘어간다': [PC, async (p) => {
     await open(p); await p.click('#say'); await p.waitForSelector('form.review'); await calm(p); await p.click('textarea'); await p.keyboard.type('a b'); await press(p, 'ArrowLeft'); await press(p, 'ArrowLeft')
-    assert.equal(await count(p), '평'); assert.equal(await p.inputValue('textarea'), 'a b')
+    assert.equal(await count(p), '평점'); assert.equal(await p.inputValue('textarea'), 'a b')
   }],
   '평: 읽던 곳으로 돌아가기': [PC, async (p) => {
     await open(p); for (let i = 0; i < 5; i++) await press(p, 'ArrowRight'); const at = await count(p)
@@ -166,9 +172,9 @@ const cases = {
     assert.equal(await text(p, '#where'), name)
   }],
   '관리자: 틀린 비밀번호, 평 지우기': [PC, async (p, ctx, browser) => {
-    const { api } = await (await fetch(SITE + 'books/index.json')).json(); assert.equal((await fetch(api, { headers: { authorization: 'Basic ' + btoa('x:wrong') } })).status, 401)
+    const { api } = await (await fetch(SITE + 'books/index.json')).json(); assert.equal((await fetch(api + '/admin', { headers: { authorization: 'Basic ' + btoa('x:wrong') } })).status, 401)
     await open(p); await p.click('#say'); await p.waitForSelector('form.review'); const mark = '지울 평 ' + Date.now(); await p.click('label[for=s1]'); await p.fill('textarea', mark); await p.click('form.review .go'); await p.waitForFunction(() => document.querySelector('.say').textContent.includes('남겼습니다'))
-    const a = await (await browser.newContext({ httpCredentials: { username: 'x', password: KEY } })).newPage(); await a.goto(api); await a.locator('li', { hasText: mark }).locator('button').click(); await a.waitForURL(api + '/'); assert.equal(await a.locator('li', { hasText: mark }).count(), 0); await a.context().close()
+    const a = await (await browser.newContext({ httpCredentials: { username: 'x', password: KEY } })).newPage(); await a.goto(api + '/admin'); await a.locator('li', { hasText: mark }).locator('button').click(); await a.waitForURL(api + '/admin'); assert.equal(await a.locator('li', { hasText: mark }).count(), 0); await a.context().close()
   }],
 }
 
@@ -182,7 +188,7 @@ const cases = {
     try {
       const skip = await run(p, ctx, browser)
       if (!quiet) assert.deepEqual(errors, [], '화면 오류')
-      const broken = await p.evaluate(() => [...document.images].filter((i) => i.complete && !i.naturalWidth).map((i) => i.src)); assert.deepEqual(broken, [], '깨진 그림')
+      const broken = await p.evaluate(() => [...document.images].filter((i) => i.src && i.complete && !i.naturalWidth).map((i) => i.src)); assert.deepEqual(broken, [], '깨진 그림')
       console.log(skip ? '건너뜀' : '통과', name, skip ?? '')
     } catch (e) { bad++; console.log('실패', name, '\n   ', String(e.message).split('\n').slice(0, 6).join('\n    ')); await p.screenshot({ path: `${out}/실패_${bad}.png` }).catch(() => {}) }
     await ctx.close()

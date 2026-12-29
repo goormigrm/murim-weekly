@@ -6,11 +6,24 @@
 <title>주간강호</title>
 <meta name="theme-color" content="#f1e8d5">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="vendor/pretendard/pretendardvariable-dynamic-subset.css">
-<link rel="stylesheet" href="vendor/gowun/400.css">
-<link rel="stylesheet" href="vendor/gowun/700.css">
-<link rel="stylesheet" href="vendor/dokdo/400.css">
+<!-- 조각 글꼴은 아래 작은 글꼴(tools/fonts.py)에 없는 글자만 맡으니 화면을 막지 않고 받는다. 순서를 바꾸면 안 된다(뒤의 것이 이긴다) -->
+<link rel="stylesheet" href="vendor/pretendard/pretendardvariable-dynamic-subset.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="vendor/gowun/400.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="vendor/dokdo/400.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="app.css">
+<link rel="modulepreload" href="shared.js">
+<script>
+// 목록, 본문, 이 책의 글꼴을 한꺼번에 부른다 (차례로 부르면 오가는 시간이 그만큼 쌓인다)
+early = { shelf: fetch('books/index.json', { cache: 'no-cache' }).then((r) => r.json()) }
+const id = new URLSearchParams(location.search).get('b')
+if (/^\d{4}w\d{2}$/.test(id)) {
+  const get = (props) => new Promise((ok) => document.head.append(Object.assign(document.createElement('link'), { onload: ok, onerror: ok, ...props })))
+  early.book = fetch(`books/${id}/book.json`, { cache: 'no-cache' })
+  early.fonts = get({ rel: 'stylesheet', href: `books/${id}/fonts.css` })
+  get({ rel: 'preload', as: 'font', type: 'font/woff2', crossOrigin: '', href: `books/${id}/text.woff2` })
+}
+</script>
 </head>
 <body class="reader">
 <header class="bar">
@@ -18,7 +31,7 @@
   <span id="where" aria-live="off"></span>
   <button popovertarget="look">글자</button>
   <button popovertarget="toc">목차</button>
-  <button id="say">평</button>
+  <button id="say">평점</button>
 </header>
 
 <div id="look" popover class="sheet">
