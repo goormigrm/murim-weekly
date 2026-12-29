@@ -1,4 +1,4 @@
-import { call, cover, el, FREE, shelf, store, tell } from './shared.js'
+import { call, cover, el, FREE, GUEST, shelf, store, tell } from './shared.js'
 
 const main = document.getElementById('shelf')
 
@@ -20,10 +20,13 @@ const facts = (b) => {
 const RECENT = 6 // 이보다 많으면 '모두 보기'로 서가를 편다
 const all = document.getElementById('all')
 let picked = shelf.books[0]
+const scene = document.querySelector('.scene')
 const spine = (b) => el('li', {}, el('button', { ariaPressed: b === picked, onclick() { all.hidePopover(); picked = b; show(); main.querySelector('.go').focus() } },
   cover(b, 'span', true), el('span', {}, el('strong', {}, b.title), el('small', {}, action(b)))))
 function show() {
   const b = picked, href = `read.html?b=${b.id}`, n = shelf.books.length
+  const land = `ink/${b.id === GUEST ? 'hero' : 'road'}`
+  if (scene.getAttribute('src') !== land + '.webp') Object.assign(scene, { srcset: `${land}-1000.webp 1000w, ${land}.webp 1800w`, src: land + '.webp' })
   main.replaceChildren(
     el('section.now', {},
       el('a.cover', { href, ariaLabel: `${b.title} 읽기` }, cover(b)),
@@ -39,5 +42,20 @@ if (picked) {
   show()
   call('/stats').then((s) => { stats = s; main.querySelector('.facts').replaceChildren(...facts(picked)) }).catch(() => {})
 } else main.replaceChildren(el('p.note', {}, '첫 이야기를 쓰는 중입니다.'))
-document.getElementById('notice').textContent = FREE
+// 폰, 패드: 읽기를 누르면 전체 화면으로 연다. 다른 주소로 넘어가면 전체 화면이 풀리므로 이 자리에서 읽는 화면으로 갈아 끼운다
+if (matchMedia('(pointer: coarse)').matches && document.fullscreenEnabled) main.addEventListener('click', async (e) => {
+  const a = e.target.closest('a')
+  if (!a) return
+  e.preventDefault()
+  document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {})
+  try {
+    const next = new DOMParser().parseFromString(await (await fetch(a.href)).text(), 'text/html')
+    history.pushState(null, '', a.href)
+    addEventListener('popstate', () => location.reload())
+    document.body = next.body
+    document.head.append(Object.assign(document.createElement('script'), { textContent: next.head.querySelector('script').textContent }))
+    await import('./reader.js')
+  } catch { location.href = a.href }
+})
+document.getElementById('notice').textContent = FREE + '\n철면수심의 이름과 캐릭터는 철면수심 님의 것이며, 허락을 받아 썼습니다.'
 tell('/visit')

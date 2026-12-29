@@ -10,6 +10,11 @@ const views = {
   pc: { viewport: { width: 1440, height: 900 } },
 }
 const count = (p) => p.evaluate(() => document.getElementById('num').value + ' / ' + document.getElementById('of').textContent)
+/** 이어 읽기를 누르고, 전체 화면이면 막대가 보이게 나온다 */
+const enter = async (p) => {
+  await p.click('.now .go'); await p.waitForFunction(() => document.getElementById('of')?.textContent); await calm(p)
+  if (await p.locator('body.full').count()) { await p.click('#full'); await calm(p) }
+}
 /** 넘기기가 멈출 때까지 (PC 가 바쁘면 오래 걸린다) */
 const calm = async (p) => {
   let was, now = await p.evaluate(() => document.getElementById('view')?.scrollLeft)
@@ -31,6 +36,7 @@ const calm = async (p) => {
     await p.goto(SITE); await p.waitForSelector('.now'); await calm(p); await shot('1_책장')
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, name + ' 책장이 옆으로 넘침')
     await p.click('.now .go'); await p.waitForFunction(() => document.getElementById('of')?.textContent); await calm(p); await shot('2_장그림')
+    if (await p.locator('body.full').count()) { await p.click('#full'); await calm(p) }
     // 넘기기: 글쇠, 오른쪽 누르기
     await p.keyboard.press('ArrowRight'); await calm(p)
     const box = await p.locator('#view').boundingBox()
@@ -49,7 +55,7 @@ const calm = async (p) => {
     await p.close(); p = await ctx.newPage()
     await p.goto(SITE); await p.waitForSelector('.now')
     assert.match(await p.locator('.now .go').textContent(), /이어 읽기 \d+%/)
-    await p.click('.now .go'); await p.waitForFunction(() => document.getElementById('of')?.textContent); await calm(p); await calm(p)
+    await enter(p)
     assert.equal(await count(p), before, name + ' 이어 읽기 자리')
     // 글자를 키워도, 화면을 돌려도 읽던 문단이 보인다
     const seen = () => p.evaluate((id) => { const pos = JSON.parse(localStorage.getItem('murim:pos:' + id)); const e = document.querySelectorAll('#flow > *')[pos.p]; const v = document.getElementById('view').getBoundingClientRect(); return [pos.p, [...e.getClientRects()].some((r) => r.right > v.left && r.left < v.right)] }, id)
@@ -68,7 +74,7 @@ const calm = async (p) => {
     assert.equal(await count(p), here, name + ' 평 쪽에 다녀온 뒤 자리')
     await p.click('#say'); await calm(p); await p.goto(SITE); await p.waitForSelector('.now')
     assert.match(await p.locator('.now .go').textContent(), /이어 읽기/, '평 쪽에서 닫아도 읽던 책이다')
-    await p.click('.now .go'); await p.waitForFunction(() => document.getElementById('of')?.textContent); await calm(p); await calm(p)
+    await enter(p)
     assert.equal(await count(p), here, name + ' 평 쪽에서 닫은 뒤 이어 읽기')
     // 마지막 쪽에서 넘기면 끝
     await p.locator('#view').focus(); await p.keyboard.press('End'); await calm(p)

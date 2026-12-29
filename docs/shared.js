@@ -34,7 +34,6 @@ export const FREE = `이곳은 책을 팔거나 돈을 받지 않습니다.
 소설과 그림은 모두 AI가 만들었고, 저작권을 주장하지 않습니다(CC0).
 누구나 읽고, 옮기고, 나누어도 됩니다.
 인물과 문파와 사건은 지어낸 것입니다.
-철면수심의 이름과 캐릭터는 철면수심 님의 것이며, 허락을 받아 썼습니다.
 읽은 사람 수와 쪽 수만 이름 없이 셉니다.`
 
 /** el('p.note', { id: 'x' }, '글', 자식) */
@@ -46,6 +45,9 @@ export function el(tag, props = {}, ...kids) {
   return e
 }
 
+/** 철면수심이 주인공인 편. 그 얼굴이 든 도장과 그림은 이 편에만 쓴다 */
+export const GUEST = '2026w53'
+
 export const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n)
 
 /** 새로 그린 그림이 없는 자리에 놓는 수묵화. 책과 장마다 늘 같은 것이 나온다 */
@@ -56,7 +58,7 @@ export function cover(b, tag = 'span', small = false) {
   const src = b.cover ? `books/${b.id}/cover.webp` : ink(b.id, 0)
   const e = el(tag + '.book.' + (b.cover ? 'art' : 'ink'), {},
     el('img', { loading: small ? 'lazy' : 'eager', src: small ? src.replace('ink/', 'ink/s/').replace('cover.', 'small.') : src, alt: b.cover ? b.coverAlt : '', decoding: 'async' }),
-    el('span.title', {}, b.title), el('img.seal', { src: 'icon.svg', alt: '' }))
+    el('span.title', {}, b.title), b.id === GUEST ? el('img.seal', { src: 'icon.svg', alt: '' }) : el('span.seal', { ariaHidden: 'true' }, '주간', el('br'), '강호'))
   const long = Math.max(...b.title.split(' ').map((w) => w.length)), all = b.title.length
   e.style.setProperty('--fit', Math.min(38, 150 / Math.max(long, all > 6 ? all / 2 + 1 : all)) + 'cqw')
   return e

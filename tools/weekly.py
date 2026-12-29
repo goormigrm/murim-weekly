@@ -92,6 +92,7 @@ PLAN = obj(
     clues=arr(obj(what=S, planted=arr(I), paid=I, meaning_before=S, meaning_after=S)),
     chapters=arr(obj(n=I, title=S, purpose=S, beats=arr(S), ending=S), minItems=CHAPTERS, maxItems=CHAPTERS),
     peril=arr(S, minItems=CHAPTERS, maxItems=CHAPTERS), next_door=S, ending=S)
+HOLES = obj(holes=arr(obj(ch=I, severity=I, issue=S, fix=S)), strongest=S, weakest=S)
 REVIEW = obj(
     scores=obj(hook=I, murim=I, clear=I, peril=I, logic=I, people=I, fights=I, prose=I, ending=I, next=I, worth_an_hour=I),
     guessed_twist_in_chapter=I, best_moment=S,
@@ -191,6 +192,11 @@ pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어�
 {listing}''', editor, CHOICE))
     concept = cs[choice['pick']]
 
+    good = ROOT / 'build/본보기.json'  # 사람이 손본 설계 하나. 있으면 짜임의 수준을 맞추는 본보기로 보여 준다
+    model = f'''
+
+아래는 잘된 설계의 본보기다. 규칙이 몇 개인지, beats 가 얼마나 구체적인 행동과 대사인지, 웃음과 위험이 어떻게 갈마드는지, 앞에서 심은 말이 끝에서 어떻게 뒤집히는지를 본받아라. 소재, 인물, 장면, 대사, 결말의 꼴은 하나도 닮으면 안 된다.
+{good.read_text()}''' if good.exists() else ''
     draft = step('20_plan_draft.json', lambda: ask(f'''이 기획을 {CHAPTERS}장짜리 완결 소설로 설계하라.
 {json.dumps(concept, ensure_ascii=False)}
 편집장이 풀라고 한 것:
@@ -200,16 +206,28 @@ pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어�
 - 인물은 다섯에서 일곱, 첫째가 주인공. voice 에는 그 사람만의 말버릇, 낱말, 하지 않는 말을 적는다.
 - clues 는 셋에서 다섯. 큰 비밀은 하나이고 단서는 모두 그 하나를 가리킨다. meaning_before 는 처음 볼 때의 뜻, meaning_after 는 나중에 바뀐 뜻.
 - chapters 의 beats 는 장마다 넷에서 여섯. 누가 무엇을 하고 무엇이 달라지는지. 장 제목은 답을 흘리지 않는 구체적인 사물이나 말.
-- blurb 는 첫 화면에 표지와 나란히 놓이는 글(짧은 문장 네 개, 모두 130자 안팎, 누가 무엇을 잃게 생겼는지로 시작해 물음으로 끝남, 반전을 흘리지 않음). logline 은 한 문장(60자 안팎, 반전을 흘리지 않음). tags 는 세 개.
+- blurb 는 첫 화면에 표지와 나란히 놓이는 글(짧은 문장 네 개, 폰에서 한 문장이 한 줄에 들어가게 문장마다 스물다섯 자 안팎, 누가 무엇을 잃게 생겼는지로 시작해 물음으로 끝남, 반전을 흘리지 않음). logline 은 한 문장(60자 안팎, 반전을 흘리지 않음). tags 는 세 개.
 - accent 는 이 작품의 색(#rrggbb, 흰 글자를 올려도 읽히는 어두운 색).
-- art_style_en 은 이 작품만의 분위기를 영어 한 문장으로(날씨, 때, 보조색 하나). 먹과 주홍의 수묵화라는 바탕 화풍은 정해져 있으니 쓰지 않는다. look_en 은 인물의 나이, 머리, 옷 색, 지닌 물건을 영어 한 문장으로(모든 그림에 똑같이 넣을 문구).
+- art_style_en 은 이 작품만의 분위기를 영어 한 문장으로(날씨, 때, 보조색 하나). 먹선에 채색을 올린 무협 단행본 표지라는 바탕 화풍은 정해져 있으니 쓰지 않는다. look_en 은 인물의 나이, 얼굴과 눈빛, 머리, 옷 모양과 색, 지닌 물건을 영어 한 문장으로(모든 그림에 똑같이 넣을 문구). 늠름하고 멋있게, 한눈에 기억되게 적는다. 옷은 명나라 옷 이름과 생김새로(cross-collared Ming-dynasty robe, wide cloth sash, cloth leg wraps 처럼) 적어 현대 옷이 되지 않게 하고, 검은 one slender straight double-edged Chinese jian with a small crossguard, plain scabbard at the waist 처럼 한 자루만 적는다.
 - narration 은 시점, 시제, 문장의 온도.
 - peril 은 장마다 한 줄씩 열 줄: 그 장이 끝났을 때 무엇을 잃었고 위험이 어디까지 커졌는지. 앞 장과 같은 크기면 안 된다. chapters 의 ending 은 그 장의 마지막 세 줄에서 벌어지는 일(자료집 8번 "장 끝").
-- next_door 는 마지막 장면에서 열리는 더 큰 물음, 그것을 앞에서 심은 장 둘 이상, 마지막 한 줄.''', lore, PLAN))
-    plan = step('21_plan.json', lambda: ask(f'''아래는 네가 짠 설계다. 독자의 눈으로 흠을 찾아 고친 최종 설계를 내라.
-따질 것: 인물이 줄거리 때문에 멍청해지는 곳, 우연으로 풀리는 곳, 독자가 3장 전에 반전을 맞힐 곳, 악역의 까닭이 약한 곳, 대결이 이치 없이 힘으로 끝나는 곳, 시간과 거리와 돈과 부상이 어긋나는 곳, 두 장이 같은 일을 하는 곳, 주인공이 고르지 않고 끌려가는 곳. 위험이 커지지 않고 머무는 장, 적이 약하거나 멍청한 곳, 싸움이 네 번보다 적거나 서로 닮은 곳, 답을 다 주고 끝나는 장, 마지막 장면을 읽고도 다음 편이 궁금하지 않은 까닭. 한 번 읽어서 따라올 수 없게 얽힌 곳(자료집 8번 "얽히되 길을 잃지 않게"의 수를 넘긴 것은 줄이거나 합친다). 소품이나 농담 하나가 세 장 넘게 줄거리를 끌고 가는 곳. 고칠 때는 새 설정을 보태지 말고 있는 것을 빼거나 합쳐서 푼다.
+- next_door 는 마지막 장면에서 열리는 더 큰 물음, 그것을 앞에서 심은 장 둘 이상, 마지막 한 줄.{model}''', lore, PLAN))
+    def harden():
+        """제 설계의 흠은 제 눈에 안 보인다. 자료집을 모르는 편집장이 두 번 흠을 잡고 그때마다 고친다"""
+        p = draft
+        for r in (1, 2):
+            found = step(f'20_holes{r}.json', lambda: ask(f'''아래는 한 시간짜리 무협 판타지의 설계다. 자랑은 단순하고 크다는 것이어야 한다. 새 설정을 보태자고 하지 마라.
+이대로 썼을 때 독자가 "말이 안 된다"고 할 구멍(누가 왜 그렇게 하는지, 더 쉬운 길을 왜 안 가는지, 시간과 거리, 나이와 햇수, 부상, 누가 무엇을 언제 알았는지, 규칙과 어긋나는 곳, 결말 직전에 새로 나오는 규칙), 반전이 미리 들통나는 곳, 지루하거나 뻔한 곳, 웃음과 감동이 안 살 곳, 적이 약하거나 멍청한 곳, 서로 닮은 싸움, 마지막 줄을 읽고도 다음이 궁금하지 않은 까닭을 중요한 순서로 열두 개까지 짚어라. severity 는 1~5. fix 는 있는 것을 빼거나 바꾸는 한 줄로.
+{json.dumps(p, ensure_ascii=False)}''', editor, HOLES))
+            log(f'설계 흠 {r}회', [h['severity'] for h in found['holes']], found['weakest'][:80])
+            p = step(f'20_plan{r}.json', lambda: ask(f'''아래 설계를 편집장이 읽고 흠을 짚었다. 흠마다 고쳐라. 고칠 때는 새 설정을 보태지 말고 있는 것을 빼거나 합치거나 바꾼다. 한 곳을 고치면 그것에 기댄 다른 장, 단서, 규칙, peril 도 함께 맞춘다. 편집장이 "가장 센 곳"이라 한 것은 지킨다. 한 번 읽어서 따라올 수 없게 얽힌 곳은 줄인다(자료집 8번 "얽히되 길을 잃지 않게").
 고친 설계 전체를 같은 형식으로 낸다.
-{json.dumps(draft, ensure_ascii=False)}''', lore, PLAN))
+흠: {json.dumps(found, ensure_ascii=False)}
+
+설계: {json.dumps(p, ensure_ascii=False)}''', lore, PLAN))
+        return p
+
+    plan = step('21_plan.json', harden)
 
     def write(i):
         done = [(BUILD / f'30_ch{k + 1:02}.txt').read_text() for k in range(i)]
@@ -240,14 +258,14 @@ rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇�
 {full(chs, plan)}''', editor + '\n\n' + style, REVIEW))
         log(f'비평 {r}회', rv['scores'], '다시 쓸 장', [x['ch'] for x in rv['rewrite']])
         if sum(rv['scores'].values()) > best:  # 고칠수록 나빠지기도 한다. 점수가 가장 높았던 원고로 낸다
-            best, keep = sum(rv['scores'].values()), chs
+            best, keep, left = sum(rv['scores'].values()), chs, rv['problems']
         if r == 3 or min(rv['scores'].values()) >= (9 if r == 1 else 8) and not rv['rewrite']:
             break
         chs = step(f'4{r}_text.json', lambda: revise(chs, rv, plan, lore, r))
     chs = keep
 
     def polish():
-        out, n, total = list(chs), 0, 0
+        out, n, total = revise(chs, {'rewrite': [], 'problems': left}, plan, lore, '마지막'), 0, 0  # 고른 원고에 남은 흠은 그 자리만 고친다
         for i in range(CHAPTERS):  # 한 장씩 봐야 놓치지 않는다
             e = ask(f'''교정자로서 무협 소설의 {i + 1}장을 소리 내어 읽듯 한 문장씩 살펴 고칠 곳을 찾아라.
 - 어순이 어색한 문장, 꾸미는 말이 엉뚱한 곳에 붙은 문장, 주어와 서술어가 안 맞는 문장, 번역투
@@ -267,14 +285,15 @@ rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇�
         sys.exit('글 점검에 걸림 (build 의 50_text.json 을 고치거나 지우고 다시): ' + '; '.join(bad))
     art = step('60_art.json', lambda: ask(f'''이 소설의 표지와 장마다 한 장씩, 삽화를 그릴 지시문을 영어로 써라. 이미지 생성 모델에 그대로 넣는다.
 - 장 그림은 그 장을 펼치자마자 보인다. 그 장의 분위기와 궁금증을 돋우되 뒤에 나올 일을 알려 주지 않는다.
-- 한 그림에 인물은 많아야 둘. 인물이 나오면 정해 둔 겉모습 문구(look_en)를 그대로 넣는다. 얼굴 정면보다 자세, 뒷모습, 실루엣, 풍경 속의 작은 사람.
+- 한 그림에 인물은 많아야 둘. 인물이 나오면 정해 둔 겉모습 문구(look_en)를 그대로 넣는다. 표지와 장 그림 대여섯 장은 인물이 화면의 절반을 넘게 크게 나와 얼굴과 눈빛이 보이게 한다. 늠름하고 멋있게, 가만히 선 사람보다 막 움직이는 한순간. 나머지는 뒷모습, 실루엣, 풍경 속의 작은 사람. 주인공만 그리지 말고 맞수와 곁사람도 한 번씩 크게 그린다.
+- 칼을 든 사람은 곧은 양날 검 한 자루를 한 손에 들고 칼집은 허리에 있다고 적는다.
 - 낱말을 늘어놓지 말고 이어지는 문장으로 쓴다. 누가 무엇을 하는지 -> 어디인지 -> 눈에 띄는 사물 하나 -> 빛이 어디서 오는지 순서로 네댓 문장.
 - 표지는 무협 단행본 표지처럼. 주인공 한 사람의 가장 센 자세(뒤에서 비치는 달이나 해, 바람에 날리는 옷자락과 머리), 멀리 산이나 누각. 이 이야기에만 있는 사물 하나를 반드시 곁에 둔다.
 - 위쪽 3분의 1은 붓글씨 제목이 놓일 자리다. 안개나 빈 하늘로 비운다. 표지는 위쪽 5분의 2를 비운다: 사람은 머리끝까지 그림 아래쪽 5분의 3 안에 들어간다고 적는다.
 - 구도(가까이/멀리, 위에서/아래에서), 때, 날씨를 장마다 다르게 한다. 열 장이 서로 다른 구도여야 한다.
 - 글자, 간판, 편지, 현판, 손 클로즈업, 피와 잔혹한 모습은 넣지 않는다. 세로 그림이다. 중국 명나라 풍의 옷과 건물이다. 일본풍이 되지 않게 한다.
 - 모델이 요즘 물건으로 잘못 그리기 쉬운 것은 생김새를 적는다(찻잔은 손잡이 없는 작은 사발, 등잔은 기름 접시, 칼은 곧은 양날 검).
-- with_sheet 에는 주인공(characters 의 첫째)이 나오는 그림의 이름을 모두 적는다: "cover", "01" ~ "10". 이 그림들은 주인공 인물표를 보고 그린다.
+- with_sheet 에는 사람이 주인공(characters 의 첫째) 하나뿐인 그림의 이름을 모두 적는다: "cover", "01" ~ "10". 이 그림들은 주인공 인물표를 보고 그린다. 다른 사람이 함께 나오는 그림을 넣으면 둘 다 주인공 얼굴이 되니 뺀다.
 - 화풍 문구는 내가 뒤에 붙이니 쓰지 않는다. alt_ko 는 앞을 못 보는 독자를 위한 한 문장 설명.
 설계: {json.dumps({k: plan[k] for k in ('title', 'theme', 'characters', 'places')}, ensure_ascii=False)}
 

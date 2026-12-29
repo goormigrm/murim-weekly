@@ -1,4 +1,4 @@
-import { call, cover, el, FREE, ink, readerId, shelf, stars, store, tell } from './shared.js'
+import { call, cover, el, FREE, GUEST, ink, readerId, shelf, stars, store, tell } from './shared.js'
 
 const $ = (id) => document.getElementById(id)
 const view = $('view'), flow = $('flow'), after = $('after')
@@ -35,7 +35,7 @@ function bring(n) {
 // ---------- 쪽 나누기 ----------
 const pos = store.get('pos:' + id, {})
 if (pos.done || pos.p === undefined) Object.assign(pos, { p: 0, page: 0, pages: 0, pct: 0, done: false }) // 다 읽은 책을 다시 열면 처음부터
-let W = 1, pages = 1, page = 0, moving = false, atEnd = false, shown
+let W = 1, pages = 1, page = 0, moving = false, atEnd = false, ended = false, shown
 let secs = 0, turned = 0, touched = Date.now(), seen = new Set()
 const at = (x) => Math.max(0, Math.floor((x - view.getBoundingClientRect().left + view.scrollLeft + 1) / W))
 const pageOf = (e) => at(e.getBoundingClientRect().left)
@@ -109,6 +109,7 @@ function settle() {
   slide.style.setProperty('--at', Math.min(page / (pages - 1), 1))
   $('prev').disabled = page === 0
   $('next').disabled = atEnd
+  if (atEnd !== ended) bars(ended = atEnd) // 평점 쪽에서는 '읽던 곳' 이 보여야 한다
   if (atEnd && shown !== pos.done) { shown = pos.done; ending() }
 }
 
@@ -126,15 +127,41 @@ view.addEventListener('scroll', () => { clearTimeout(timer); timer = setTimeout(
 addEventListener('pagehide', () => { settle(); report() })
 document.addEventListener('visibilitychange', () => { if (document.hidden) { settle(); report() } })
 
+// ---------- 전체 화면: 폰과 패드에서는 늘 이것으로 시작한다. 글만 남고, 가운데를 누르면 위아래 막대가 나온다 ----------
+let full = matchMedia('(pointer: coarse)').matches
+const bars = (on) => { document.body.classList.toggle('bars', on); $('hint').hidden = true }
+/** 브라우저의 주소 줄까지 걷는다. 손이 닿은 뒤에만 되고, 아이폰 사파리에는 없는 기능이라 그때는 우리 막대만 걷힌다 */
+function fill() {
+  if (!document.fullscreenEnabled || document.fullscreenElement) return false
+  document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {})
+  return true
+}
+function focus(on) {
+  full = on
+  document.body.classList.toggle('full', on)
+  $('full').ariaLabel = on ? '전체 화면 나가기' : '전체 화면'
+  if (!on && document.fullscreenElement) document.exitFullscreen()
+}
+if (full) {
+  $('full').hidden = false
+  $('full').onclick = () => { if (!full) fill(); focus(!full) }
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && full) focus(false) }) // 뒤로 단추로 풀었을 때
+  focus(true)
+  if (!store.get('hint')) { store.set('hint', 1); $('hint').hidden = false; setTimeout(() => { $('hint').hidden = true }, 5000) }
+}
+
 // ---------- 넘기기: 밀기(브라우저 기본), 양옆 누르기, 단추, 글쇠 ----------
 $('prev').onclick = () => go(goal - 1)
 $('next').onclick = () => go(goal + 1)
 view.addEventListener('click', (e) => {
   if (after.contains(e.target) || String(getSelection())) return
+  const now = full && fill() // 전체 화면으로 바뀌면 부드럽게 넘어가던 것이 취소되니 그때는 바로 넘긴다
   const x = (e.clientX - view.getBoundingClientRect().left) / W
-  if (x < 0.3) go(goal - 1)
-  else if (x > 0.7) go(goal + 1)
+  if (x >= 0.3 && x <= 0.7) return bars(!document.body.classList.contains('bars'))
+  bars(false)
+  go(goal + (x < 0.3 ? -1 : 1), now)
 })
+view.addEventListener('touchmove', () => { if (!atEnd) bars(false) }, { passive: true })
 let rolled = 0
 view.addEventListener('wheel', (e) => { // 바퀴 한 칸에 한 쪽. 판을 쓸어 줄줄이 오는 것은 한 번으로 친다
   if (after.contains(e.target) || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
@@ -174,7 +201,7 @@ $('jump').onsubmit = (e) => { e.preventDefault(); num.blur(); view.focus({ preve
 
 // ---------- 평, 목차, 보기(글자 크기, 어두운 바탕) ----------
 $('say').onclick = () => go(!atEnd ? pages : pos.pages === pages ? pos.page : pageOf(paras[pos.p]), true) // 평점 쪽에서 다시 누르면 읽던 곳
-$('toc').firstElementChild.append(...chapters.map((c) => el('li', {}, el('button', { onclick() { $('toc').hidePopover(); go(c.from, true) } }, c.title))))
+$('toc').firstElementChild.append(...chapters.map((c) => el('li', {}, el('button', { onclick() { $('toc').hidePopover(); bars(false); go(c.from, true) } }, c.title))))
 const look = store.get('look', { size: 18, theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'hanji' })
 function dress() {
   document.documentElement.dataset.theme = look.theme
@@ -201,7 +228,7 @@ call('/open', { book: id, reader: readerId() }).catch(() => {})
 async function ending() {
   const box = el('div.end', {}, el('h2', {}, pos.done ? '끝까지 읽으셨습니다' : '이 이야기, 어떠셨습니까'))
   after.replaceChildren(box)
-  box.prepend(el('img', { src: 'ink/face.webp', alt: '국수 그릇을 든 철면수심', width: 750, height: 750 }))
+  box.prepend(id === GUEST ? el('img', { src: 'ink/face.webp', alt: '국수 그릇을 든 철면수심', width: 750, height: 750 }) : cover(entry, 'div', true))
   if (entry.sequel) box.append(el('a.go', { href: `read.html?b=${entry.sequel}` }, '후속작 읽기'))
   const free = el('p.free', {}, book.note ? `${book.note.replace(/([.]) +/g, '$1\n')}\n\n${FREE}` : FREE)
   if (!shelf.api) return box.append(free)

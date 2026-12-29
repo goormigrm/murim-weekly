@@ -8,11 +8,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 W, H, TRIES, CARDS = 832, 1216, 4, 4
-# 사이트의 한지, 먹, 주홍에 어울리는 한 가지 화풍. 위쪽은 비워 둔다(붓글씨 제목 자리)
-RULES = ('Style: a masterful East Asian ink wash painting on warm cream mulberry paper. Bold black brush strokes with dry-brush edges, layered grey washes, drifting mist and generous empty paper. '
-         'Only one strong color in the whole picture, a restrained vermilion red. Stylized storybook illustration, not a photograph, not resembling any real person. '
-         'Chinese Ming dynasty clothing, hair and architecture unless the scene says otherwise, never Japanese. Vertical book illustration, one clear focal point in the lower two thirds, the upper third is almost empty pale paper for a title. '
-         'No text, no letters, no calligraphy, no seal, no signature, no frame, no border.')
+# 먹선에 채색을 올린 무협 단행본 표지. 위쪽은 비워 둔다(붓글씨 제목 자리)
+STYLE = ('Style: cover art of a premium wuxia fantasy novel, painted by a master illustrator. Elegant expressive ink linework with painterly watercolor and ink washes, finely detailed flowing hair, silk and armor, '
+         'heroic poses, dramatic cinematic rim light, dynamic wind, deep atmospheric perspective, rich but restrained palette. Realistic adult human proportions, handsome and striking faces with intense eyes, never cartoonish, never chibi, never big-headed. '
+         'Not a photograph, not resembling any real person. Chinese Ming dynasty clothing, hair and architecture unless the scene says otherwise, never Japanese, never modern. ')
+RULES = STYLE + ('Drifting mist and floating particles. Vertical book illustration, one clear focal point in the lower two thirds, the upper third is calm and almost empty for a title. '
+                 'No text, no letters, no calligraphy, no seal, no signature, no frame, no border.')
 
 
 def call(url, data=None, ctype='application/json'):
@@ -108,12 +109,11 @@ def hero_sheet(art, plan, ask):
         if not (art / f'sheet_{TRIES}.png').exists():
             render({'sheet': 'Character reference sheet of one single person shown three times side by side on plain cream paper: full body from the front, full body in side profile, full body from behind. '
                     f'{plan["characters"][0]["look_en"]} Same person, same clothes, same proportions in all three views. No background, no props except those described. '
-                    'Style: bold black ink outlines with dry-brush edges, light grey washes, vermilion red is the only strong color. Stylized storybook illustration, not a photograph, not resembling any real person. '
-                    'Chinese Ming dynasty clothing and hair, never Japanese. No text, no letters, no labels, no frame.'}, art, size=(1216, 832))
+                    f'{STYLE}No text, no letters, no labels, no frame.'}, art, size=(1216, 832))
         files = ', '.join(str(art / f'sheet_{i}.png') for i in range(1, TRIES + 1))
         best = ask(f'''소설 주인공의 인물표 후보를 Read 로 모두 열어 보고 가장 좋은 번호(1~{TRIES})를 골라라. name 은 sheet.
 생김새: {plan["characters"][0]["look_ko"]}
-떨어뜨릴 것: 세 모습이 같은 사람으로 안 보이는 것, 손발이 이상한 것, 일본풍 옷과 칼, 글자. 한눈에 기억되는 얼굴을 높이 친다. 모두 못 쓰면 0.
+떨어뜨릴 것: 세 모습이 같은 사람으로 안 보이는 것, 손발이 이상한 것, 일본풍 옷과 칼, 현대식 옷, 글자. 늠름하고 한눈에 기억되는 얼굴을 높이 친다. 모두 못 쓰면 0.
 {files}''', EDITOR, PICKS, tools='Read')['picks'][0]['best']
         if not 1 <= best <= TRIES:
             return None
@@ -136,8 +136,9 @@ def draw(build, out, plan, spec, ask):
             sheet = hero_sheet(art, plan, ask)
             render(missing, art, sheet, [k for k in missing if sheet and k in spec['with_sheet']])
         files = '\n'.join(f'{k}: ' + ', '.join(str(art / f'{k}_{i}.png') for i in range(1, TRIES + 1)) + f'\n  지시문: {p}' for k, p in todo.items())
-        picks = ask(f'''소설 삽화 후보를 Read 로 하나씩 모두 열어 보고, 이름마다 가장 좋은 번호(1~{TRIES})를 골라라.
-떨어뜨릴 것: 손가락이나 팔다리가 이상한 것, 얼굴이 무너진 것, 글자 비슷한 무늬, 일본풍 옷과 칼, 현대 물건(손잡이 달린 잔, 유리 등), 지시문과 다른 장면, 같은 사람이 둘, 주인공 아닌 사람이 주인공 얼굴을 한 것, 표지에서 사람 머리가 위쪽 3분의 1에 걸리는 것(제목에 덮인다).
+        picks = ask(f'''소설 삽화 후보를 Read 로 하나씩 모두 열어 보고, 이름마다 가장 좋은 번호(1~{TRIES})를 골라라. 인물이 멋있고 눈빛이 살아 있으며 책을 펼치고 싶어지는 것을 높이 친다.
+떨어뜨릴 것: 손가락이나 팔다리가 이상한 것, 얼굴이 무너진 것, 글자 비슷한 무늬, 일본풍 옷과 칼, 칼이 두 자루거나 양끝에 손잡이가 달리거나 칼날을 쥔 것, 현대 옷(단추 달린 셔츠, 주머니, 가죽 띠쇠)과 물건(손잡이 달린 잔, 유리 등), 지시문과 다른 장면, 같은 사람이 둘, 주인공 아닌 사람이 주인공 얼굴을 한 것, 표지에서 사람 머리가 위쪽 3분의 1에 걸리는 것(제목에 덮인다).
+{'이미 한 번 다시 그린 것이다. 얼굴이나 손이 무너졌거나 글자가 있거나 사람이 잘못 겹친 것만 버리고, 지시문과 조금 다른 것은 그대로 고른다.' if again else ''}
 모두 못 쓰면 best 를 0 으로 하고 better_prompt_en 에 그 잘못을 피할 새 영어 지시문을 적어라(쓸 수 있으면 빈 글).
 {files}''', EDITOR, PICKS, tools='Read')['picks']
         for p in picks:

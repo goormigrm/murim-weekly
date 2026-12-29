@@ -6,6 +6,9 @@
 <title>주간강호</title>
 <meta name="theme-color" content="#f1e8d5">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icon.png">
 <!-- 조각 글꼴은 아래 작은 글꼴(tools/fonts.py)에 없는 글자만 맡으니 화면을 막지 않고 받는다. 순서를 바꾸면 안 된다(뒤의 것이 이긴다) -->
 <link rel="stylesheet" href="vendor/pretendard/pretendardvariable-dynamic-subset.css" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="vendor/gowun/400.css" media="print" onload="this.media='all'">
@@ -33,6 +36,8 @@ if (/^\d{4}w\d{2}$/.test(id)) {
   <button popovertarget="toc">목차</button>
   <button id="say">평점</button>
 </header>
+<button id="full" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>나가기</span></button>
+<p id="hint" hidden>가운데를 누르면 메뉴가 나옵니다</p>
 
 <div id="look" popover class="sheet">
   <div class="row"><span>글자 크기</span>
