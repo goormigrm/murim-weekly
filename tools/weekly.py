@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""한 주에 한 편: 기획 → 집필 → 비평 → 다시 쓰기 → 교정 → 그림 → 발행.
+"""한 주에 한 편: 기획 → 집필 → 비평 → 다시 쓰기 → 교정 → 막힌 문장 풀기 → 그림 → 발행.
 
   weekly.py [작품번호]            끝까지 (번호를 안 주면 이번 주, 예: 2027w01)
   weekly.py [작품번호] --text     글까지만 만들어 build/ 에 둠 (--push 와 같이 쓰면 그림 없이 바로 냄)
@@ -9,7 +9,7 @@
 단계마다 build/<번호>/ 에 저장하고, 다시 돌리면 끝난 단계는 건너뛴다. 어떤 단계를 다시 하려면 그 파일을 지운다.
 글을 쓰는 Claude 는 도구를 모두 끄고 부른다(글만 돌려받음). 표준 라이브러리만 쓴다.
 """
-import datetime, fcntl, json, os, random, re, shutil, subprocess, sys, urllib.request
+import concurrent.futures, datetime, fcntl, json, os, random, re, shutil, subprocess, sys, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -99,6 +99,7 @@ REVIEW = obj(
     problems=arr(obj(ch=I, severity=I, quote=S, issue=S, fix=S)),
     rewrite=arr(obj(ch=I, instruction=S)))
 EDITS = obj(edits=arr(obj(ch=I, old=S, new=S)))
+HARD = obj(spots=arr(obj(quote=S, why=S, took=S, level=I)))
 ART = obj(cover_en=S, chapters=arr(obj(n=I, scene_en=S, alt_ko=S), minItems=CHAPTERS, maxItems=CHAPTERS), cover_alt_ko=S, with_sheet=arr(S))
 
 
@@ -279,7 +280,7 @@ rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇�
         log(f'교정 {n}/{total}곳')
         return out
 
-    chs = step('50_text.json', polish)
+    chs = step('50_text.json', lambda: plain(step('49_polish.json', polish), plan, lore))
     bad = faults(chs)
     if bad:
         sys.exit('글 점검에 걸림 (build 의 50_text.json 을 고치거나 지우고 다시): ' + '; '.join(bad))
@@ -328,6 +329,43 @@ def revise(chs, rv, plan, lore, r):
 
 {full(out, plan)}''', lore, EDITS)['edits']
         log(f'{r}회 고침 {apply_edits(out, e)}/{len(e)}곳')
+    return out
+
+
+def plain(chs, plan, lore):
+    """쓴 사람 눈에는 빠진 말이 안 보인다. 내용을 모르는 독자가 막힌 문장을 짚고, 전문을 아는 글쓴이가 그 문장의 뜻을 채운다"""
+    reader = '너는 무협지를 어쩌다 읽는 평범한 직장인이다. 지하철에서 폰으로 읽고 되짚어 읽지 않는다. 문장의 멋에는 점수를 주지 않고, 무슨 말인지 바로 안 들어오면 거기서 멈춘다.'
+
+    def one(i):
+        spots = ask(f'''소설의 {i + 1}장을 한 문장씩 읽으며, 한 번에 뜻이 들어오지 않는 곳을 빠짐없이 짚어라. 네 독해력을 탓하지 말고 문장을 탓하라.
+다른 독자가 실제로 막힌 두 곳: "저는 조금 더 바랍니다. 여든일곱 분 앞에 무릎을 꿇으시는 것."(문장이 끊겨 무엇을 바란다는 말인지, 여든일곱이 누구인지 모름) / "고드름 하나가 떨어져 나갔다. 그는 버릇대로 셌다. 열을 넘겨도 부딪는 소리가 올라오지 않았다."(무엇을 왜 세는지, 무엇이 어디에 부딪는지 없음)
+- 명사나 "~는 것"으로 끊겨 앞말과 어떻게 이어지는지 모를 문장, 하다 만 듯한 대사
+- 누가 했는지, 무엇을, 왜 했는지가 빠진 문장, 누구 말인지 모를 대사
+- "그", "그것", "거기"가 무엇인지, 숫자가 무엇의 숫자인지 모를 곳
+- 돌려 말해서 속뜻을 짐작해야 하는 대사, 뜻을 가리는 비유, 어려운 낱말, 앞뒤 문장이 갑자기 건너뛰는 곳, 몸의 자세나 자리가 그려지지 않는 싸움
+quote 는 본문 그대로, why 는 무엇이 빠졌거나 헷갈리는지, took 은 네가 짐작한 뜻. 문장은 알아듣겠는데 까닭이 뒤에 밝혀질 비밀인 곳은 짚지 않는다. 잘 읽히는 문장도 짚지 않는다.
+level 3 은 무슨 말인지 모르겠다, 2 는 되짚어 읽거나 짐작하고서야 알았다, 1 은 알아들었지만 조금 걸렸다.
+{"여기까지 읽었다:" + chr(10) + full(chs[:i], plan) if i else "이제 첫 장이다."}
+
+짚을 장:
+{chs[i]}''', reader, HARD)['spots']
+        spots = [x for x in spots if x['level'] > 1]
+        e = ask(f'''네가 쓴 소설의 {i + 1}장을 읽던 독자가 아래 문장에서 막혔다. 곳마다 한 번 읽으면 뜻이 들어오게 고쳐라.
+- 빠진 주어, 목적어, 까닭을 채우고 끊긴 문장을 잇는다. 뜻은 전문에서 확인하고 지어내지 않는다. took 이 네 뜻과 다르면 그만큼 문장이 틀린 것이다.
+- 설명을 덧대지 말고 그 문장을 바로 세운다. 빠진 말 한두 마디를 넣어 풀리면 그것으로 끝낸다. 길이는 원래의 한 배 반을 넘기지 않는다. 앞뒤 문장이 이미 하는 말을 되풀이하지 않는다.
+- 대사는 사람이 입으로 하는 말로 짧게 둔다. 아이 말은 아이 말로, 급한 말은 급한 말로. 인물의 말투와 어미, 장면의 긴장을 지키고, 뒤에서 밝혀질 비밀은 흘리지 않는다.
+- 짚은 곳이라도 앞뒤를 읽으면 뜻이 뚜렷한 문장이면 그냥 둔다.
+- ch 는 모두 {i + 1}. old 는 본문 그대로, 그 장에 한 번만 나오는 길이로, 한 문단 안에서만. new 에 줄바꿈을 넣지 않는다. 서로 겹치는 old 를 내지 않는다.
+막힌 곳: {json.dumps(spots, ensure_ascii=False)}
+
+전문:
+{full(chs, plan)}''', lore, EDITS)['edits'] if spots else []
+        return [x for x in e if x['ch'] == i + 1 and '\n' not in x['old'] + x['new']]
+
+    out = list(chs)
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        edits = sum(pool.map(one, range(len(chs))), [])
+    log(f'막힌 문장 고침 {apply_edits(out, edits)}/{len(edits)}곳')
     return out
 
 
