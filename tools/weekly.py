@@ -2,7 +2,7 @@
 """한 주에 한 편: 기획 → 집필 → 비평 → 다시 쓰기 → 교정 → 그림 → 발행.
 
   weekly.py [작품번호]            끝까지 (번호를 안 주면 이번 주, 예: 2027w01)
-  weekly.py [작품번호] --text     그림은 안 그리고 글만 (사이트에는 수묵화로 나온다)
+  weekly.py [작품번호] --text     글까지만 만들어 build/ 에 둠 (--push 와 같이 쓰면 그림 없이 바로 냄)
   weekly.py [작품번호] --ready    글과 그림까지 만들어 build/ 에 두고 사이트에는 안 놓음 (미리 써 두기)
   weekly.py [작품번호] --push     발행까지 하고 GitHub 에 올림 (타이머가 쓰는 것. 미리 써 둔 편이면 올리기만 한다)
 
@@ -208,7 +208,7 @@ pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어�
 - chapters 의 beats 는 장마다 넷에서 여섯. 누가 무엇을 하고 무엇이 달라지는지. 장 제목은 답을 흘리지 않는 구체적인 사물이나 말.
 - blurb 는 첫 화면에 표지와 나란히 놓이는 글(짧은 문장 네 개, 폰에서 한 문장이 한 줄에 들어가게 문장마다 스물다섯 자 안팎, 누가 무엇을 잃게 생겼는지로 시작해 물음으로 끝남, 반전을 흘리지 않음). logline 은 한 문장(60자 안팎, 반전을 흘리지 않음). tags 는 세 개.
 - accent 는 이 작품의 색(#rrggbb, 흰 글자를 올려도 읽히는 어두운 색).
-- art_style_en 은 이 작품만의 분위기를 영어 한 문장으로(날씨, 때, 보조색 하나). 먹선에 채색을 올린 무협 단행본 표지라는 바탕 화풍은 정해져 있으니 쓰지 않는다. look_en 은 인물의 나이, 얼굴과 눈빛, 머리, 옷 모양과 색, 지닌 물건을 영어 한 문장으로(모든 그림에 똑같이 넣을 문구). 늠름하고 멋있게, 한눈에 기억되게 적는다. 옷은 명나라 옷 이름과 생김새로(cross-collared Ming-dynasty robe, wide cloth sash, cloth leg wraps 처럼) 적어 현대 옷이 되지 않게 하고, 검은 one slender straight double-edged Chinese jian with a small crossguard, plain scabbard at the waist 처럼 한 자루만 적는다.
+- art_style_en 은 이 작품만의 색을 영어 한 문장으로(주된 색 두셋과 빛의 느낌만). 모든 그림에 붙으니 장소, 날씨, 때는 적지 않는다(사막이라고 적으면 눈 덮인 산 그림에도 모래가 섞인다). 먹선에 채색을 올린 무협 단행본 표지라는 바탕 화풍은 정해져 있으니 쓰지 않는다. look_en 은 인물의 나이, 얼굴과 눈빛, 머리, 옷 모양과 색, 지닌 물건을 영어 한 문장으로(모든 그림에 똑같이 넣을 문구). 늠름하고 멋있게, 한눈에 기억되게 적는다. 옷은 명나라 옷 이름과 생김새로(cross-collared Ming-dynasty robe, wide cloth sash, cloth leg wraps 처럼) 적어 현대 옷이 되지 않게 하고, 검은 one slender straight double-edged Chinese jian with a small crossguard, plain scabbard at the waist 처럼 한 자루만 적는다.
 - narration 은 시점, 시제, 문장의 온도.
 - peril 은 장마다 한 줄씩 열 줄: 그 장이 끝났을 때 무엇을 잃었고 위험이 어디까지 커졌는지. 앞 장과 같은 크기면 안 된다. chapters 의 ending 은 그 장의 마지막 세 줄에서 벌어지는 일(자료집 8번 "장 끝").
 - next_door 는 마지막 장면에서 열리는 더 큰 물음, 그것을 앞에서 심은 장 둘 이상, 마지막 한 줄.{model}''', lore, PLAN))
@@ -403,7 +403,7 @@ def main():
                 raise
             late = e
             log('그림 없이 먼저 냄:', e)
-    if '--ready' in sys.argv:
+    if '--ready' in sys.argv or '--text' in sys.argv and not push:  # 책장에 넣는 것은 낼 때만. 미리 쓴 편이 책장 목록에 섞여 나가지 않게
         return log('준비 끝', book, plan['title'])
     publish(book, plan, chs, art, prev_id)
     if push:
