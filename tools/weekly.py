@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""한 주에 한 편: 기획 → 집필 → 비평 → 다시 쓰기 → 교정 → 그림 → 발행.
+
+  weekly.py [작품번호]            끝까지 (번호를 안 주면 이번 주, 예: 2027w01)
+  weekly.py [작품번호] --text     글까지만 (그림, 발행 안 함)
+  weekly.py [작품번호] --push     발행까지 하고 GitHub 에 올림 (타이머가 쓰는 것)
+
+단계마다 build/<번호>/ 에 저장하고, 다시 돌리면 끝난 단계는 건너뛴다. 어떤 단계를 다시 하려면 그 파일을 지운다.
+글을 쓰는 Claude 는 도구를 모두 끄고 부른다(글만 돌려받음). 표준 라이브러리만 쓴다.
+"""
+import datetime, json, os, random, re, subprocess, sys, urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BOOKS = ROOT / 'docs/books'
+BRIEFS = ROOT / 'briefs'  # <작품번호>.md 가 있으면 그 편은 그 주문대로 쓴다. '> ' 줄은 책에 붙는 알림
+CLAUDE = os.path.expanduser('~/.local/bin/claude')
+MODEL = 'opus'  # 별칭이라 늘 최신 Opus
+CHAPTERS = 10
+CH_MIN, CH_MAX = 3400, 4900  # 공백 포함 글자
+TOTAL_MIN, TOTAL_MAX = 36000, 47000  # 분당 600자로 60~78분
+BANNED = '구음진경 구양신공 항룡십팔장 타구봉법 독고구검 벽사검법 규화보전 동방불패 홍칠공 일월신교 천마신교 소이비도 초류향 매화검존 화산귀환'.split()
+
+ROLE = '''너는 한국어 무협 판타지 소설을 쓰는 작가다. 신무협의 문장과 추리소설의 얼개를 함께 익혔고, 독자가 내준 한 시간을 귀하게 여긴다.
+아래는 네가 늘 곁에 두는 자료집이다. 시대와 세력과 무공의 사실, 피할 것, 집필 원칙이 들어 있다. 자료를 자랑하지 말고 이야기 밑에 깔아라.
+'''
+
+
+def log(*a):
+    print(datetime.datetime.now().strftime('%H:%M:%S'), *a, flush=True)
+
+
+def ask(prompt, system, schema=None, tools=''):
+    """Claude 를 한 번 부른다. 앞 대화는 기억하지 못하므로 필요한 것은 모두 prompt 에 넣는다."""
+    cmd = [CLAUDE, '-p', '--model', MODEL, '--effort', 'high', '--tools', tools, '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence',
+           '--system-prompt', system, '--output-format', 'json']
+    if schema:
+        cmd += ['--json-schema', json.dumps(schema, ensure_ascii=False)]
+    env = {k: v for k, v in os.environ.items() if not k.startswith('ANTHROPIC_')}  # 구독으로만 돈다
+    for left in (2, 1, 0):  # 기획 한 번에 12분도 걸린다. 40분이 넘으면 끊고 다시 부른다
+        try:
+            r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=2400, env=env, cwd=BUILD)
+            d = json.loads(r.stdout)
+            d = d[-1] if isinstance(d, list) else d
+            if not d.get('is_error') and (not schema or 'structured_output' in d):
+                break
+            why = str(d.get('result'))[:800]
+        except subprocess.TimeoutExpired:
+            why = '40분 동안 답이 없음'
+        except ValueError:
+            why = f'응답을 읽을 수 없음 (코드 {r.returncode}): {(r.stdout + r.stderr)[-800:]}'
+        log('Claude 실패:', why)
+        if not left:
+            sys.exit(1)
+    with open(BUILD / 'usage.jsonl', 'a') as f:
+        f.write(json.dumps({'cost': d.get('total_cost_usd'), 'usage': d.get('usage')}) + '\n')
+    return d['structured_output'] if schema else d['result'].strip()
+
+
+def step(name, fn):
+    """결과를 build 에 남기고, 이미 있으면 그것을 쓴다."""
+    p = BUILD / name
+    if not p.exists():
+        log('시작', name)
+        v = fn()
+        tmp = p.with_suffix('.tmp')
+        tmp.write_text(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, indent=1))
+        tmp.rename(p)
+        log('끝', name)
+    s = p.read_text()
+    return s if name.endswith('.txt') else json.loads(s)
+
+
+def obj(**props):
+    return {'type': 'object', 'properties': props, 'required': list(props), 'additionalProperties': False}
+
+
+def arr(items, **kw):
+    return {'type': 'array', 'items': items, **kw}
+
+
+S, I = {'type': 'string'}, {'type': 'integer'}
+
+CONCEPT = obj(title=S, hook=S, premise=S, hero=S, secret=S, twist=S, martial_answer=S, fantasy_rule=S, theme=S, why_new=S)
+CONCEPTS = obj(concepts=arr(CONCEPT, minItems=3))
+CHOICE = obj(pick=I, reason=S, demands=arr(S))
+PLAN = obj(
+    title=S, logline=S, blurb=S, tags=arr(S), accent=S, theme=S, fantasy_rule=S, narration=S, art_style_en=S,
+    characters=arr(obj(name=S, role=S, want=S, need=S, shame=S, skill=S, voice=S, look_ko=S, look_en=S)),
+    places=arr(obj(name=S, detail=S)),
+    clues=arr(obj(what=S, planted=arr(I), paid=I, meaning_before=S, meaning_after=S)),
+    chapters=arr(obj(n=I, title=S, purpose=S, beats=arr(S), ending=S), minItems=CHAPTERS, maxItems=CHAPTERS),
+    ending=S)
+REVIEW = obj(
+    scores=obj(hook=I, logic=I, people=I, fights=I, prose=I, ending=I, worth_an_hour=I),
+    guessed_twist_in_chapter=I, best_moment=S,
+    problems=arr(obj(ch=I, severity=I, quote=S, issue=S, fix=S)),
+    rewrite=arr(obj(ch=I, instruction=S)))
+EDITS = obj(edits=arr(obj(ch=I, old=S, new=S)))
+ART = obj(cover_en=S, chapters=arr(obj(n=I, scene_en=S, alt_ko=S), minItems=CHAPTERS, maxItems=CHAPTERS), cover_alt_ko=S)
+
+
+def shelf():
+    f = BOOKS / 'index.json'
+    return json.loads(f.read_text()) if f.exists() else {'sequelAt': 10, 'api': '', 'books': []}
+
+
+def brief_of(book):
+    f = BRIEFS / f'{book}.md'
+    return f.read_text() if f.exists() else ''
+
+
+def full(chs, plan):
+    return '\n\n'.join(f'[{i + 1}장 {plan["chapters"][i]["title"]}]\n{t}' for i, t in enumerate(chs))
+
+
+def sequel_due(idx):
+    """후속작을 바라는 사람이 정한 수를 넘은 책 가운데 가장 많은 것 (이미 후속작이 있으면 뺀다)"""
+    if not idx['api']:
+        return None
+    req = urllib.request.Request(idx['api'] + '/stats', headers={'User-Agent': 'murim-weekly'})
+    stats = json.load(urllib.request.urlopen(req, timeout=20))
+    due = [(stats.get(b['id'], {}).get('votes', 0), b['id']) for b in idx['books'] if not b.get('sequel')]
+    votes, book = max(due, default=(0, None))
+    return book if votes >= idx['sequelAt'] else None
+
+
+def clean(t):
+    """집필 응답에서 군더더기(제목 줄, 마크다운)를 떼고 문단 사이를 빈 줄 하나로"""
+    t = re.sub(r'^\s*(#+ .*|\[?\d+장.*)\n', '', t.strip())
+    t = re.sub(r'\*\*(.+?)\*\*', r'\1', t)
+    t = re.sub(r'^\s*(\* ?\* ?\*|-{3,}|◇+|※+)\s*$', '* * *', t, flags=re.M)
+    return '\n\n'.join(p.strip() for p in re.split(r'\n\s*\n|\n', t) if p.strip())
+
+
+def apply_edits(chs, edits):
+    """딱 한 군데에만 맞는 고침만 넣는다. 넣은 수를 돌려준다."""
+    n = 0
+    for e in edits:
+        i = e['ch'] - 1
+        if 0 <= i < len(chs) and e['old'] and e['old'] != e['new'] and chs[i].count(e['old']) == 1:
+            chs[i] = chs[i].replace(e['old'], e['new'])
+            n += 1
+    return n
+
+
+def faults(chs):
+    """내보내면 안 되는 것. 빈 목록이면 통과."""
+    bad = []
+    text = '\n'.join(chs)
+    if not TOTAL_MIN <= len(text) <= TOTAL_MAX:
+        bad.append(f'전체 {len(text)}자 (기준 {TOTAL_MIN}~{TOTAL_MAX})')
+    bad += [f'{i + 1}장 {len(t)}자' for i, t in enumerate(chs) if len(t) < CH_MIN - 400]
+    bad += [f'남의 작품 고유명: {w}' for w in BANNED if w in text]
+    bad += [f'영문/기호: {m!r}' for m in sorted(set(re.findall(r'[A-Za-z]{2,}|#|`|\*\*|�', text)))]
+    return bad
+
+
+# ---------------------------------------------------------------- 글
+
+def write_text(book, idx):
+    brief = '\n\n' + '\n'.join(l for l in brief_of(book).splitlines() if not l.startswith('> '))
+    lore = ROLE + '\n\n'.join(p.read_text() for p in sorted((ROOT / 'lore').glob('*.md'))) + brief
+    style = '\n\n'.join((ROOT / f'lore/{f}.md').read_text() for f in ('06_집필_원칙', '07_문체'))
+    editor = '너는 무협 단행본을 이십 년 만든 편집장이다. 닳은 이야기를 한눈에 알아보고, 칭찬에 인색하며, 고칠 곳을 정확히 짚는다.'
+    done = '\n'.join(f'- {b["title"]}: {b["logline"]}' for b in idx['books']) or '- 아직 없음'
+    prev_id = step('00_mode.json', lambda: {'sequel_of': sequel_due(idx)})['sequel_of']
+    prev = ''
+    if prev_id:
+        b = json.loads((BOOKS / prev_id / 'book.json').read_text())
+        prev = f'\n\n이번 작품은 독자들이 바란 후속작이다. 앞 작품 "{b["title"]}" 전문:\n' + '\n\n'.join(c['title'] + '\n' + '\n\n'.join(c['text']) for c in b['chapters'])
+        prev += '\n\n후속작은 앞 작품을 안 읽어도 따라올 수 있어야 하고, 앞 작품의 결말을 헛되게 만들지 않으며, 같은 재미를 되풀이하지 않고 물음을 한 겹 더 깊게 한다.\n'
+
+    def concepts():
+        seeds = re.findall(r'^\d+\. (.+)$', (ROOT / 'lore/05_소재_창고.md').read_text(), re.M)
+        start = '자료집 맨 끝에 붙은 "이번 편의 주문"을 여덟 개 모두 따른다. 같은 주인공이라도 여덟 개는 서로 다른 이야기여야 한다.' if brief.strip() else f'''이번 주에 떠올려 볼 씨앗: {' / '.join(random.sample(seeds, 5))}
+씨앗은 그대로 쓰지 말고 섞거나 뒤집어라. 여덟 개 가운데 적어도 넷은 씨앗과 상관없는 새 발상이어야 한다.'''
+        return ask(f'''이번 주에 낼 무협 판타지 한 편의 기획을 여덟 개 내라. 서로 소재, 사건, 반전의 틀, 온도(서늘함, 익살, 애틋함, 숨 가쁨)가 모두 달라야 한다.
+{start}
+hook 은 서점에서 책을 집게 만드는 한 문장. twist 는 이미 본 것의 뜻이 바뀌는 반전. martial_answer 는 마지막 대결의 이치가 주제와 어떻게 같은 것인지. why_new 는 비슷한 기존 무협과 무엇이 다른지.
+이미 낸 작품(겹치면 안 됨):
+{done}{prev}''', lore, CONCEPTS)
+
+    cs = step('10_concepts.json', concepts)['concepts']
+    listing = '\n\n'.join(f'[{i}]\n' + '\n'.join(f'{k}: {v}' for k, v in c.items()) for i, c in enumerate(cs))
+    choice = step('11_choice.json', lambda: ask(f'''기획 {len(cs)}개 가운데 이번 주에 낼 단 하나를 골라라. 독자가 한 시간 동안 놓지 못할 것, 다음 날 남에게 이야기해 줄 것이 기준이다.
+"어디서 본 듯하다"면 떨어뜨려라. 무협을 좋아하는 사람의 기대를 채우면서 배신하는 것을 골라라. 한 시간 분량에 담기지 않을 만큼 큰 이야기도 떨어뜨려라.
+{brief}
+pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어야 할 것 다섯 개 이상(논리의 구멍, 뻔한 부분, 약한 인물).
+{listing}''', editor, CHOICE))
+    concept = cs[choice['pick']]
+
+    draft = step('20_plan_draft.json', lambda: ask(f'''이 기획을 {CHAPTERS}장짜리 완결 소설로 설계하라.
+{json.dumps(concept, ensure_ascii=False)}
+편집장이 풀라고 한 것:
+{chr(10).join('- ' + d for d in choice['demands'])}{prev}
+
+지킬 것
+- 인물은 다섯에서 일곱. voice 에는 그 사람만의 말버릇, 낱말, 하지 않는 말을 적는다.
+- clues 는 여섯 개 이상. 큰 반전에는 단서가 셋 이상. meaning_before 는 처음 볼 때의 뜻, meaning_after 는 나중에 바뀐 뜻.
+- chapters 의 beats 는 장마다 다섯에서 일곱. 누가 무엇을 하고 무엇이 달라지는지. 장 제목은 답을 흘리지 않는 구체적인 사물이나 말.
+- blurb 는 책 뒤표지 글(200자 안팎, 반전을 흘리지 않음). logline 은 한 문장(60자 안팎, 반전을 흘리지 않음). tags 는 세 개.
+- accent 는 이 작품의 색(#rrggbb, 흰 글자를 올려도 읽히는 어두운 색).
+- art_style_en 은 이 작품만의 분위기를 영어 한 문장으로(날씨, 때, 보조색 하나). 먹과 주홍의 수묵화라는 바탕 화풍은 정해져 있으니 쓰지 않는다. look_en 은 인물의 나이, 머리, 옷 색, 지닌 물건을 영어 한 문장으로(모든 그림에 똑같이 넣을 문구).
+- narration 은 시점, 시제, 문장의 온도.''', lore, PLAN))
+    plan = step('21_plan.json', lambda: ask(f'''아래는 네가 짠 설계다. 독자의 눈으로 흠을 찾아 고친 최종 설계를 내라.
+따질 것: 인물이 줄거리 때문에 멍청해지는 곳, 우연으로 풀리는 곳, 독자가 3장 전에 반전을 맞힐 곳, 악역의 까닭이 약한 곳, 대결이 이치 없이 힘으로 끝나는 곳, 시간과 거리와 돈과 부상이 어긋나는 곳, 두 장이 같은 일을 하는 곳, 주인공이 고르지 않고 끌려가는 곳.
+고친 설계 전체를 같은 형식으로 낸다.
+{json.dumps(draft, ensure_ascii=False)}''', lore, PLAN))
+
+    def write(i):
+        done = [(BUILD / f'30_ch{k + 1:02}.txt').read_text() for k in range(i)]
+        order = f'''설계:
+{json.dumps(plan, ensure_ascii=False)}{prev}
+
+{'지금까지 쓴 글:' + chr(10) + full(done, plan) if done else '이제 첫 장이다.'}
+
+이어서 {i + 1}장 "{plan['chapters'][i]['title']}"을 써라. 이 장만 쓴다. 공백 포함 3,800~4,400자.
+본문만 낸다. 장 제목, 머리말, 설명, 마크다운을 붙이지 않는다. 문단은 빈 줄로 나누고, 장면이 바뀌면 "* * *" 한 줄을 둔다. 줄표(—)는 쓰지 않는다.
+설계의 beats 는 뼈대일 뿐이다. 쓰다가 더 살아 있는 길이 보이면 단서와 결말을 지키는 안에서 그리로 가라. 요약하지 말고 장면으로 써라.
+문체는 자료집 7번을 따른다. 우리말 어순이 자연스러운지, 대사의 어미가 신분과 사이에 맞는지 소리 내어 읽듯 확인하며 써라.'''
+        t = clean(ask(order, lore))
+        if len(t) < CH_MIN:
+            t = clean(ask(f'{order}\n\n앞서 쓴 이 장의 원고가 {len(t)}자로 짧다. 가장 중요한 장면을 더 살려 4,000자 안팎으로 이 장 전체를 다시 내라. 군더더기로 늘리지 마라.\n{t}', lore))
+        log(f'{i + 1}장 {len(t)}자')
+        return t
+
+    chs = [step(f'30_ch{i + 1:02}.txt', lambda i=i: write(i)) for i in range(CHAPTERS)]
+
+    for r in (1, 2):
+        rv = step(f'4{r}_review.json', lambda: ask(f'''아래 무협 소설을 처음부터 끝까지 읽어라. 너는 무협을 수백 권 읽은 까다로운 독자이자 편집장이다. 설계도는 보지 못했다.
+점수는 1~10. 7은 "읽을 만하다", 9는 "남에게 권한다". 후하게 주지 마라.
+problems: 앞뒤가 안 맞는 곳(시간, 거리, 부상, 물건의 위치, 누가 무엇을 아는지), 지루한 곳, 억지, 설명이 넘치는 곳, 모두 같은 목소리로 말하는 곳, 어순이 어색하거나 번역투인 문장, 무협지의 말맛이 나지 않는 대사, 기계가 쓴 티가 나는 문장 버릇. severity 3은 독자가 책을 덮을 흠, 2는 거슬림, 1은 다듬기. quote 는 본문 그대로.
+rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇을 바꿀지 구체적으로 지시하라. 없으면 비워라.
+
+{full(chs, plan)}''', editor + '\n\n' + style, REVIEW))
+        log(f'비평 {r}회', rv['scores'], '다시 쓸 장', [x['ch'] for x in rv['rewrite']])
+        if r == 1 and min(rv['scores'].values()) >= 9 and not rv['rewrite']:
+            break
+        chs = step(f'4{r}_text.json', lambda: revise(chs, rv, plan, lore, r))
+
+    def polish():
+        out, n, total = list(chs), 0, 0
+        for i in range(CHAPTERS):  # 한 장씩 봐야 놓치지 않는다
+            e = ask(f'''교정자로서 무협 소설의 {i + 1}장을 소리 내어 읽듯 한 문장씩 살펴 고칠 곳을 찾아라.
+- 어순이 어색한 문장, 꾸미는 말이 엉뚱한 곳에 붙은 문장, 주어와 서술어가 안 맞는 문장, 번역투
+- 신분과 사이에 맞지 않는 대사 어미, 한 사람이 같은 상대에게 어미를 섞어 쓴 곳, 어긋난 호칭
+- 맞춤법, 띄어쓰기, 조사, 가까운 곳에서 되풀이된 낱말과 문장 끝, 시대에 맞지 않는 말, 줄표, 영문
+이야기는 바꾸지 않는다. ch 는 모두 {i + 1}. old 는 본문에서 그대로 옮기되 이 장에 한 번만 나오는 길이로 하고, new 는 고친 글. 고칠 것이 없으면 비운다.
+인물과 말투: {json.dumps([{k: c[k] for k in ('name', 'role', 'voice')} for c in plan['characters']], ensure_ascii=False)}
+
+{out[i]}''', editor + '\n\n' + style, EDITS)['edits']
+            n, total = n + apply_edits(out, e), total + len(e)
+        log(f'교정 {n}/{total}곳')
+        return out
+
+    chs = step('50_text.json', polish)
+    bad = faults(chs)
+    if bad:
+        sys.exit('글 점검에 걸림 (build 의 50_text.json 을 고치거나 지우고 다시): ' + '; '.join(bad))
+    art = step('60_art.json', lambda: ask(f'''이 소설의 표지와 장마다 한 장씩, 삽화를 그릴 지시문을 영어로 써라. 이미지 생성 모델에 그대로 넣는다.
+- 장 그림은 그 장을 펼치자마자 보인다. 그 장의 분위기와 궁금증을 돋우되 뒤에 나올 일을 알려 주지 않는다.
+- 한 그림에 인물은 많아야 둘. 인물이 나오면 정해 둔 겉모습 문구(look_en)를 그대로 넣는다. 얼굴 정면보다 자세, 뒷모습, 실루엣, 풍경 속의 작은 사람.
+- 낱말을 늘어놓지 말고 이어지는 문장으로 쓴다. 누가 무엇을 하는지 -> 어디인지 -> 눈에 띄는 사물 하나 -> 빛이 어디서 오는지 순서로 네댓 문장.
+- 표지는 무협 단행본 표지처럼. 주인공 한 사람의 가장 센 자세(뒤에서 비치는 달이나 해, 바람에 날리는 옷자락과 머리), 멀리 산이나 누각. 이 이야기에만 있는 사물 하나를 반드시 곁에 둔다.
+- 위쪽 3분의 1은 붓글씨 제목이 놓일 자리다. 안개나 빈 하늘로 비운다.
+- 구도(가까이/멀리, 위에서/아래에서), 때, 날씨를 장마다 다르게 한다. 열 장이 서로 다른 구도여야 한다.
+- 글자, 간판, 편지, 현판, 손 클로즈업, 피와 잔혹한 모습은 넣지 않는다. 세로 그림이다. 중국 명나라 풍의 옷과 건물이다. 일본풍이 되지 않게 한다.
+- 화풍 문구는 내가 뒤에 붙이니 쓰지 않는다. alt_ko 는 앞을 못 보는 독자를 위한 한 문장 설명.
+설계: {json.dumps({k: plan[k] for k in ('title', 'theme', 'characters', 'places')}, ensure_ascii=False)}
+
+{full(chs, plan)}''', lore, ART))
+    return plan, chs, art, prev_id
+
+
+def revise(chs, rv, plan, lore, r):
+    """비평에서 다시 쓰라고 한 장은 통째로, 나머지 흠은 그 자리만 고친다."""
+    out = list(chs)
+    for x in rv['rewrite']:
+        i = x['ch'] - 1
+        notes = '\n'.join(f'- ({p["severity"]}) "{p["quote"]}": {p["issue"]} -> {p["fix"]}' for p in rv['problems'] if p['ch'] == x['ch'])
+        t = clean(ask(f'''네가 쓴 소설에서 {x['ch']}장을 다시 쓴다. 까다로운 독자가 이렇게 말했다.
+{x['instruction']}
+{notes}
+
+설계: {json.dumps(plan, ensure_ascii=False)}
+
+지금 원고:
+{full(out, plan)}
+
+{x['ch']}장 전체를 새로 써라. 공백 포함 3,800~4,500자. 앞뒤 장과 이어지는 사실(누가 무엇을 알고 어디를 다쳤는지)을 지켜라. 본문만, 제목 없이, 줄표 없이 낸다.''', lore))
+        if len(t) >= CH_MIN:
+            out[i] = t
+            log(f'다시 쓴 {x["ch"]}장 {len(t)}자')
+    redone = {x['ch'] for x in rv['rewrite']}
+    rest = [p for p in rv['problems'] if p['ch'] not in redone]
+    if rest:
+        e = ask(f'''아래 흠들을 원고에서 고쳐라. 문장이나 문단 단위로 바꿔 끼운다. old 는 본문 그대로(그 장에 한 번만 나오는 길이), new 는 고친 글. 한 흠을 고치려면 여러 곳을 바꿔야 할 수도 있다. 고치다가 다른 곳과 어긋나지 않게 하라.
+{json.dumps(rest, ensure_ascii=False)}
+
+{full(out, plan)}''', lore, EDITS)['edits']
+        log(f'{r}회 고침 {apply_edits(out, e)}/{len(e)}곳')
+    return out
+
+
+# ---------------------------------------------------------------- 발행
+
+def publish(book, plan, chs, art, prev_id):
+    d = BOOKS / book
+    d.mkdir(parents=True, exist_ok=True)
+    has = lambda n: (d / n).exists()
+    n = sum(map(len, chs))
+    meta = {'id': book, 'title': plan['title'], 'logline': plan['logline'], 'blurb': plan['blurb'], 'tags': plan['tags'][:3], 'accent': plan['accent'],
+            'chars': n, 'minutes': round(n / 600), 'date': datetime.date.today().isoformat(), 'cover': has('cover.webp'), 'coverAlt': art['cover_alt_ko']}
+    if prev_id:
+        meta['prequel'] = prev_id
+    note = ' '.join(l[2:] for l in brief_of(book).splitlines() if l.startswith('> '))
+    if note:
+        meta['note'] = note
+    chapters = [{'title': plan['chapters'][i]['title'], 'image': f'{i + 1:02}.webp' if has(f'{i + 1:02}.webp') else None,
+                 'alt': art['chapters'][i]['alt_ko'], 'text': t.split('\n\n')} for i, t in enumerate(chs)]
+    (d / 'book.json').write_text(json.dumps({**meta, 'chapters': chapters}, ensure_ascii=False, indent=1))
+    idx = shelf()
+    old = next((b for b in idx['books'] if b['id'] == book), {})
+    meta['date'] = old.get('date', meta['date'])
+    if 'sequel' in old:
+        meta['sequel'] = old['sequel']
+    idx['books'] = [meta] + [b for b in idx['books'] if b['id'] != book]
+    idx['books'].sort(key=lambda b: b['id'], reverse=True)
+    for b in idx['books']:
+        if b['id'] == prev_id:
+            b['sequel'] = book
+    (BOOKS / 'index.json').write_text(json.dumps(idx, ensure_ascii=False, indent=1))
+    log('발행 준비', book, meta['title'], f'{n}자 {meta["minutes"]}분, 그림', sum(1 for c in chapters if c['image']) + meta['cover'])
+
+
+def main():
+    global BUILD
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    book = args[0] if args else '{0}w{1:02}'.format(*datetime.date.today().isocalendar())
+    if not re.fullmatch(r'\d{4}w\d{2}', book):
+        sys.exit('작품번호는 2027w01 꼴')
+    BUILD = ROOT / 'build' / book
+    BUILD.mkdir(parents=True, exist_ok=True)
+    plan, chs, art, prev_id = write_text(book, shelf())
+    if '--text' not in sys.argv:
+        import draw
+        draw.draw(BUILD, BOOKS / book, plan, art, ask)
+    publish(book, plan, chs, art, prev_id)
+    if '--push' in sys.argv:
+        git = lambda *a: subprocess.run(['git', '-C', str(ROOT), *a], check=True)
+        git('add', 'docs/books')
+        if subprocess.run(['git', '-C', str(ROOT), 'diff', '--cached', '--quiet']).returncode:
+            git('commit', '-qm', f'{book} {plan["title"]}')
+        git('push', '-q')
+        log('올림')
+
+
+if __name__ == '__main__':
+    main()

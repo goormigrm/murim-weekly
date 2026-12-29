@@ -1,0 +1,189 @@
+import { call, cover, el, FREE, ink, readerId, shelf, stars, store, tell } from './shared.js'
+
+const $ = (id) => document.getElementById(id)
+const view = $('view'), flow = $('flow'), after = $('after')
+const id = new URLSearchParams(location.search).get('b') ?? ''
+const entry = shelf.books.find((b) => b.id === id)
+if (!entry) location.replace('./')
+const book = await fetch(`books/${entry.id}/book.json`, { cache: 'no-cache' }).then((r) => r.json())
+document.title = `${book.title} | 주간강호`
+history.scrollRestoration = 'manual'
+
+/** 곧은 따옴표를 책에서 쓰는 굽은 따옴표로 */
+const quotes = (t) => t.replace(/"([^"]*)"/g, '“$1”').replace(/'([^']*)'/g, '‘$1’')
+
+// ---------- 본문 깔기: 표지, 그리고 장마다 그림 한 쪽과 글 ----------
+const front = el('div.plate.front', {}, cover(entry, 'div'))
+flow.append(front)
+const paras = [front] // 문단 요소. 읽던 자리는 문단 번호로 기억한다
+const chapters = book.chapters.map((c, i) => {
+  const open = el('header.plate.' + (c.image ? 'art' : 'ink'), {}, el('img', { src: c.image ? `books/${id}/${c.image}` : ink(id, i), alt: c.image ? c.alt : '', decoding: 'async' }),
+    el('h2', {}, el('small', {}, `${i + 1}장`), c.title))
+  const ps = c.text.map((t) => (t === '* * *' ? el('p.brk', {}, '＊') : el('p', {}, quotes(t))))
+  flow.append(open, ...ps)
+  paras.push(open, ...ps)
+  return { title: c.title, open }
+})
+
+// ---------- 쪽 나누기 ----------
+const pos = store.get('pos:' + id, {})
+if (pos.done || pos.p === undefined) Object.assign(pos, { p: 0, page: 0, pages: 0, pct: 0, done: false }) // 다 읽은 책을 다시 열면 처음부터
+let W = 1, pages = 1, page = 0, moving = false, atEnd = false, shown
+let secs = 0, turned = 0, touched = Date.now(), seen = new Set()
+const at = (x) => Math.max(0, Math.floor((x - view.getBoundingClientRect().left + view.scrollLeft + 1) / W))
+const pageOf = (e) => at(e.getBoundingClientRect().left)
+const endPageOf = (e) => at(e.getBoundingClientRect().right - 2)
+
+function layout() {
+  moving = true
+  W = view.clientWidth
+  const two = W >= 860 && W > view.clientHeight
+  const pad = Math.round(Math.min(56, Math.max(22, W * (two ? 0.045 : 0.07))))
+  const col = two ? W / 2 - pad * 2 : W - pad * 2
+  Object.assign(flow.style, { columnWidth: col + 'px', columnGap: pad * 2 + 'px', marginLeft: pad + 'px', width: W - pad * 2 + 'px' })
+  flow.classList.toggle('two', two)
+  const before = pages
+  pages = endPageOf(paras.at(-1)) + 1
+  if (pages !== before) seen = new Set() // 쪽 번호가 달라졌다
+  after.style.left = pages * W + 'px'
+  after.style.width = W + 'px'
+  view.querySelectorAll('.snap').forEach((s) => s.remove())
+  for (let i = 0; i <= pages; i++) {
+    const s = el('i.snap')
+    s.style.left = i * W + 'px'
+    view.append(s)
+  }
+  for (const c of chapters) c.from = pageOf(c.open)
+  // 화면과 글자가 그대로면 바로 그 쪽, 달라졌으면 읽던 문단이 있는 쪽
+  go(atEnd ? pages : pos.pages === pages ? pos.page : Math.min(pageOf(paras[pos.p] ?? paras[0]), pages - 1), true)
+  requestAnimationFrame(() => { moving = false; settle() })
+}
+
+const still = matchMedia('(prefers-reduced-motion: reduce)')
+let goal = 0 // 넘어가는 중에 또 눌러도 한 쪽씩 더 가게
+function go(n, now) {
+  goal = Math.min(Math.max(n, 0), pages)
+  view.scrollTo({ left: goal * W, behavior: now || still.matches || Math.abs(goal - page) > 3 ? 'instant' : 'smooth' })
+}
+
+/** 넘기기가 멈춘 자리에서: 자리 저장, 아래 막대 */
+function settle() {
+  if (moving) return
+  page = goal = Math.round(view.scrollLeft / W)
+  atEnd = page >= pages
+  if (atEnd) { // 평 쪽은 읽던 자리로 치지 않는다. 마지막 쪽에서 넘어왔을 때만 다 읽은 것
+    if (pos.pages === pages && pos.page === pages - 1) Object.assign(pos, { done: true, pct: 100 })
+  } else {
+    if (pages === pos.pages && page !== pos.page) { // 화면이나 글자가 바뀐 것이면 읽던 문단을 그대로 둔다
+      const first = paras.findIndex((p) => endPageOf(p) >= page)
+      pos.p = pageOf(paras[first]) < page && pageOf(paras[first + 1] ?? paras[first]) === page ? first + 1 : first
+    }
+    Object.assign(pos, { page, pages, pct: pos.done ? 100 : Math.min(99, Math.round((page / pages) * 100)) })
+  }
+  store.set('pos:' + id, pos)
+  touched = Date.now()
+  if (!atEnd && !seen.has(page)) { seen.add(page); turned++ } // 멈춰서 본 서로 다른 쪽만 센다
+  $('where').textContent = atEnd ? book.title : (chapters.findLast((c) => c.from <= page) ?? book).title
+  $('count').textContent = atEnd ? '평' : `${page + 1} / ${pages}`
+  $('fill').style.width = (Math.min(page, pages) / pages) * 100 + '%'
+  $('prev').disabled = page === 0
+  $('next').disabled = atEnd
+  if (atEnd && shown !== pos.done) { shown = pos.done; ending() }
+}
+
+// ---------- 얼마나 읽었는지 세기 (관리자 화면) ----------
+setInterval(() => { if (!document.hidden && !atEnd && Date.now() - touched < 180_000) secs++ }, 1000) // 3분 넘게 안 넘기면 자리를 비운 것
+function report() {
+  if (!secs && !turned) return
+  tell('/read', { book: id, secs, turned, pct: pos.pct })
+  secs = turned = 0
+}
+setInterval(report, 120_000)
+
+let timer
+view.addEventListener('scroll', () => { clearTimeout(timer); timer = setTimeout(settle, 120) }, { passive: true })
+addEventListener('pagehide', () => { settle(); report() })
+document.addEventListener('visibilitychange', () => { if (document.hidden) { settle(); report() } })
+
+// ---------- 넘기기: 밀기(브라우저 기본), 양옆 누르기, 단추, 글쇠 ----------
+$('prev').onclick = () => go(goal - 1)
+$('next').onclick = () => go(goal + 1)
+view.addEventListener('click', (e) => {
+  if (after.contains(e.target) || String(getSelection())) return
+  const x = (e.clientX - view.getBoundingClientRect().left) / W
+  if (x < 0.3) go(goal - 1)
+  else if (x > 0.7) go(goal + 1)
+})
+addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea, button, a') && !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target.matches('input, textarea')) return
+  const to = { ArrowRight: goal + 1, PageDown: goal + 1, ' ': goal + 1, ArrowLeft: goal - 1, PageUp: goal - 1, Home: 0, End: pages - 1 }[e.key]
+  if (to === undefined) return
+  e.preventDefault()
+  go(to)
+})
+
+// ---------- 평, 목차, 글자, 바탕 ----------
+$('say').onclick = () => go(pages, true)
+$('toc').firstElementChild.append(...chapters.map((c) => el('li', {}, el('button', { onclick() { $('toc').hidePopover(); go(c.from, true) } }, c.title))))
+const look = store.get('look', { size: 18, theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'hanji' })
+function dress() {
+  document.documentElement.dataset.theme = look.theme
+  flow.style.fontSize = look.size + 'px'
+  store.set('look', look)
+}
+const resize = (d) => () => { look.size = Math.min(28, Math.max(14, look.size + d)); dress(); layout() }
+$('smaller').onclick = resize(-1)
+$('bigger').onclick = resize(1)
+for (const r of document.getElementsByName('theme')) {
+  r.checked = r.value === look.theme
+  r.onchange = () => { look.theme = r.value; dress() }
+}
+
+dress()
+layout()
+new ResizeObserver(() => { if (view.clientWidth !== W || Math.abs(view.clientHeight - tall) > 1) { tall = view.clientHeight; layout() } }).observe(view)
+let tall = view.clientHeight
+document.fonts.addEventListener('loadingdone', layout) // 글꼴이 늦게 오면 쪽이 달라진다
+view.focus({ preventScroll: true })
+call('/open', { book: id, reader: readerId() }).catch(() => {})
+
+// ---------- 평, 별점, 후속작 (책 끝에 있고, 위의 '평' 으로 언제든 온다) ----------
+async function ending() {
+  const box = el('div.end', {}, el('h2', {}, pos.done ? '끝까지 읽으셨습니다' : '이 이야기, 어떠셨습니까'),
+    pos.done ? null : el('button.back', { onclick: () => go(pos.pages === pages ? pos.page : pageOf(paras[pos.p]), true) }, '읽던 곳으로 돌아가기'))
+  after.replaceChildren(box)
+  box.prepend(el('img', { src: 'ink/face.webp', alt: '국수 그릇을 든 철면수심', width: 750, height: 750 }))
+  if (entry.sequel) box.append(el('a.go', { href: `read.html?b=${entry.sequel}` }, '후속작 읽기'))
+  const free = el('p.free', {}, book.note ? `${book.note.replace(/([.]) +/g, '$1\n')}\n\n${FREE}` : FREE)
+  if (!shelf.api) return box.append(free)
+  const me = { book: id, reader: readerId() }
+  const list = el('ul.reviews')
+  const say = el('p.say', { role: 'status' })
+  const refresh = async () => {
+    const d = await call('/reviews?book=' + id)
+    list.replaceChildren(...d.reviews.map((r) => el('li', {}, el('span.stars', { ariaLabel: `별 ${r.stars}개` }, stars(r.stars)), el('b', {}, r.nick || '이름 없는 협객'), el('time', {}, r.day), r.text ? el('p', {}, r.text) : null)))
+    wish.textContent = d.votes >= shelf.sequelAt ? `후속작을 쓰기로 했습니다 (${d.votes}명이 바람)` : pos.wished ? `후속작을 바라는 사람 ${d.votes}/${shelf.sequelAt}명` : `후속작 내주세요 (${d.votes}/${shelf.sequelAt}명)`
+  }
+  const send = (path, body, done) => async (e) => {
+    e?.preventDefault()
+    try {
+      await call(path, { ...me, ...body() })
+      done()
+      store.set('pos:' + id, pos)
+      await refresh()
+    } catch (err) { say.textContent = err.message }
+  }
+  const wish = el('button.wish', { disabled: Boolean(pos.wished), onclick: send('/sequel', () => ({}), () => { pos.wished = true; wish.disabled = true; say.textContent = '후속작을 바라는 마음을 전했습니다.' }) }, '후속작 내주세요')
+  const form = el('form.review', {},
+    el('fieldset', {}, el('legend', {}, '별점'), ...[5, 4, 3, 2, 1].flatMap((n) => [
+      el('input', { type: 'radio', name: 'stars', id: 's' + n, value: n, required: true, checked: pos.stars === n }), el('label', { htmlFor: 's' + n, title: `별 ${n}개` }, el('span', {}, `별 ${n}개`))])),
+    el('label', {}, '한 줄 평', el('textarea', { name: 'text', maxLength: 500, rows: 3 })),
+    el('label', {}, '이름 (안 적어도 됩니다)', el('input', { name: 'nick', maxLength: 20, autocomplete: 'off' })),
+    el('button.go', {}, pos.stars ? '평 고치기' : '평 남기기'))
+  form.onsubmit = send('/review', () => { const f = new FormData(form); return { stars: Number(f.get('stars')), text: f.get('text'), nick: f.get('nick') } },
+    () => { pos.stars = Number(new FormData(form).get('stars')); say.textContent = '평을 남겼습니다. 고맙습니다.'; form.querySelector('button').textContent = '평 고치기' })
+  box.append(form)
+  if (!entry.sequel) box.append(wish)
+  box.append(say, el('h3', {}, pos.done ? '읽은 이들의 평' : '읽은 이들의 평 (줄거리가 드러날 수 있습니다)'), list, el('h3', {}, '알림'), free)
+  refresh().catch((err) => { say.textContent = err.message })
+}

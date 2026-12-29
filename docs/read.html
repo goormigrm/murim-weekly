@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>주간강호</title>
+<meta name="theme-color" content="#f1e8d5">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/pretendard/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="vendor/gowun/400.css">
+<link rel="stylesheet" href="vendor/gowun/700.css">
+<link rel="stylesheet" href="vendor/dokdo/400.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="reader">
+<header class="bar">
+  <a href="./" aria-label="책장으로">책장</a>
+  <span id="where" aria-live="off"></span>
+  <button popovertarget="look">글자</button>
+  <button popovertarget="toc">목차</button>
+  <button id="say">평</button>
+</header>
+
+<div id="look" popover class="sheet">
+  <div class="row"><span>크기</span>
+    <button id="smaller" aria-label="글자 작게">가</button>
+    <button id="bigger" aria-label="글자 크게">가</button>
+  </div>
+  <div class="row" role="radiogroup" aria-label="바탕"><span>바탕</span>
+    <label><input type="radio" name="theme" value="hanji">한지</label>
+    <label><input type="radio" name="theme" value="night">밤</label>
+  </div>
+</div>
+<nav id="toc" popover class="sheet" aria-label="목차"><ol></ol></nav>
+
+<div class="stage">
+  <button class="turn" id="prev" aria-label="이전 쪽">‹</button>
+  <main id="view" tabindex="0" aria-label="본문">
+    <article id="flow"></article>
+    <section id="after"></section>
+  </main>
+  <button class="turn" id="next" aria-label="다음 쪽">›</button>
+</div>
+<footer class="progress"><i id="fill"></i><span id="count"></span></footer>
+<script type="module" src="reader.js"></script>
+</body>
+</html>

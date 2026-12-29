@@ -1,0 +1,9 @@
+[Unit]
+Description=주간강호: 토요일 새벽
+
+[Timer]
+OnCalendar=Sat *-*-* 02:20
+Persistent=true
+
+[Install]
+WantedBy=timers.target

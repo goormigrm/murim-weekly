@@ -1,0 +1,141 @@
+:root {
+  --bg: #f1e8d5; --ink: #1d1513; --soft: #6b5c52; --line: #d6c6aa; --accent: #b1261c; --cream: #f8f0de; --black: #1d1513;
+  --ui: 'Pretendard Variable', system-ui, sans-serif; --book-face: 'Gowun Batang', serif; --brush: 'East Sea Dokdo', 'Gowun Batang', serif;
+  --paper: url(hanji.webp) 0 0 / 440px;
+}
+* { box-sizing: border-box }
+/* 바탕은 한지: 종이 색 위에 닥나무 결을 이어 붙인다 */
+body { margin: 0; background: var(--bg) var(--paper); color: var(--ink); font-family: var(--ui); line-height: 1.6;
+  word-break: keep-all; overflow-wrap: break-word; line-break: strict; -webkit-text-size-adjust: 100% }
+button, input, textarea { font: inherit; color: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+.go { display: inline-block; border: 0; border-radius: 3px; padding: 14px 34px; background: var(--accent); color: var(--cream); font-weight: 650; text-decoration: none }
+.go:hover { background: color-mix(in oklab, var(--accent), black 14%) }
+
+/* ---------- 표지: 그림 가득, 위에 붓글씨 제목, 아래에 붉은 도장 ---------- */
+.book { position: relative; display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 1px 3px 3px 1px; container-type: inline-size;
+  background: #f7f0e0 var(--paper); box-shadow: 0 0 0 1px rgb(60 38 24 / .14), 0 18px 34px -14px rgb(52 34 20 / .6), 0 3px 8px -2px rgb(52 34 20 / .25) }
+.book > img:first-child { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100% }
+.book::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 4.5%; background: linear-gradient(90deg, rgb(40 24 14 / .22), rgb(40 24 14 / .05) 40%, rgb(40 24 14 / .2) 52%, transparent) }
+.book .title { position: absolute; inset: 5cqw 7cqw auto 10cqw; font: 400 var(--fit) / .74 var(--brush); color: var(--black); text-wrap: balance; letter-spacing: -.01em }
+.book .seal { position: absolute; right: 7cqw; bottom: 7cqw; width: 13cqw }
+/* 그림 위쪽을 종이 색으로 옅게 덮어 제목이 늘 읽히게 한다 */
+.book.art::before, .plate.art::before { content: ''; position: absolute; inset: 0 0 50%; z-index: 1; background: linear-gradient(rgb(244 235 217 / .92), rgb(244 235 217 / .6) 50%, transparent) }
+.book.art .title, .plate.art h2 { z-index: 2 }
+
+/* ---------- 첫 화면 ---------- */
+.library { min-height: 100vh; overflow-x: hidden; --side: max(22px, calc((100vw - 1120px) / 2)) }
+h2, h3, .logline { text-wrap: balance }
+.scroll { position: relative; height: clamp(290px, 43vw, 640px) }
+.scroll > img { position: absolute; right: 0; bottom: 0; height: 100%; width: auto; max-width: none; mask: linear-gradient(#000 80%, transparent), linear-gradient(90deg, transparent, #000 30%); mask-composite: intersect }
+.scroll h1 { position: absolute; left: var(--side); top: clamp(14px, 4vw, 60px); margin: 0; font: 400 clamp(6.4rem, 17vw, 15.5rem) / .72 var(--brush); letter-spacing: -.02em }
+.scroll p { position: absolute; left: calc(var(--side) + 4px); top: clamp(104px, 19vw, 262px); margin: 0; display: flex; align-items: center; gap: 12px; font: 700 clamp(.95rem, 1.5vw, 1.25rem) / 1.5 var(--book-face) }
+.scroll p img { width: clamp(38px, 4.4vw, 56px); height: auto }
+#shelf { padding: 0 var(--side) 30px }
+.now { position: relative; display: grid; grid-template: 'cover title' auto 'cover start' 1fr 'blurb blurb' auto 'fan fan' auto / minmax(0, 42%) minmax(0, 1fr); gap: 0 20px }
+.now .cover { grid-area: cover }
+.now h2 { grid-area: title; margin: 6px 0 0; font: 400 clamp(3rem, 7.4vw, 6.4rem) / .8 var(--brush) }
+.now .start { grid-area: start; align-self: start; padding-top: 14px }
+.now .start .go { white-space: nowrap }
+.blurb { grid-area: blurb; margin: 24px 0 0; font: 400 1.08rem/1.9 var(--book-face); white-space: pre-line; max-width: 36em }
+.fan { grid-area: fan; margin: 20px 0 0; padding-left: 14px; border-left: 2px solid var(--accent); color: var(--soft); font-size: .86rem; white-space: pre-line; max-width: 42em }
+.facts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0 0 16px; color: var(--soft); font-size: .93rem }
+.past { margin: 76px 0 10px; font: 400 3.2rem / 1 var(--brush) }
+.grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 34px 22px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) }
+.grid a { color: inherit; text-decoration: none; display: block }
+.grid strong { display: block; margin: 16px 0 4px; font: 700 1.05rem/1.4 var(--book-face) }
+.grid .logline { display: block; color: var(--soft); font-size: .88rem; margin-bottom: 6px }
+.grid .facts { margin: 0; font-size: .82rem }
+.grid .mini { color: var(--accent); font-size: .88rem; font-weight: 600 }
+.note { color: var(--soft); padding: 40px 0 }
+.free { margin: 0; white-space: pre-line; color: var(--soft); font-size: .9rem }
+.foot { margin-top: 60px; padding: 30px var(--side) max(34px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line) }
+@media (min-width: 760px) {
+  .now { margin-top: clamp(-110px, -7vw, -40px); grid-template: 'cover title' auto 'cover start' auto 'cover blurb' auto 'cover fan' 1fr / minmax(240px, 330px) minmax(0, 1fr); gap: 0 54px }
+  .now h2 { margin-top: clamp(50px, 8vw, 130px) }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  a .book { transition: transform .3s cubic-bezier(.2, .7, .2, 1) }
+  a:hover > .book { transform: translateY(-6px) rotate(-.6deg) }
+}
+
+/* ---------- 읽는 화면 ---------- */
+html[data-theme=night] { --bg: #17120f; --ink: #d6cbbb; --soft: #998b7b; --line: #3a2e27; --accent: #e5654f }
+html[data-theme=night] body { background-blend-mode: soft-light }
+html[data-theme=night] .go { color: #17120f }
+html[data-theme=night] :is(.plate.ink, .plate.art, .book) { filter: brightness(.82) } /* 밤에는 그림을 어두운 방에 놓인 종이처럼 */
+html[data-theme=night] .plate.ink { background: #d9ccb4 var(--paper) }
+.reader { height: 100vh; height: 100svh; display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; overscroll-behavior: none }
+.bar { display: flex; align-items: center; gap: 4px; padding: env(safe-area-inset-top) 10px 0; min-height: 48px; font-size: .9rem; color: var(--soft) }
+.bar a, .bar button { background: none; border: 0; color: inherit; text-decoration: none; padding: 12px 10px; min-width: 44px; text-align: center }
+.bar a:hover, .bar button:hover { color: var(--ink) }
+.bar #where { flex: 1; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.sheet { inset: calc(env(safe-area-inset-top) + 50px) 12px auto auto; margin: 0; padding: 14px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) var(--paper); color: var(--ink); box-shadow: 0 16px 40px -12px rgb(0 0 0 / .35); max-height: 75vh; overflow: auto }
+.sheet .row { display: flex; align-items: center; gap: 12px; min-height: 48px }
+.sheet .row > span { color: var(--soft); font-size: .88rem; width: 2.6em }
+#look button { width: 56px; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: none; font-family: var(--book-face) }
+#smaller { font-size: .9rem } #bigger { font-size: 1.4rem }
+#look label { display: flex; align-items: center; gap: 5px; min-height: 44px; cursor: pointer }
+#look input { accent-color: var(--accent); width: 18px; height: 18px }
+#toc ol { margin: 0; padding: 0 0 0 1.6em }
+#toc li::marker { color: var(--soft) }
+#toc button { background: none; border: 0; padding: 10px 6px; text-align: left; min-height: 44px }
+#toc button:hover { color: var(--accent) }
+
+.stage { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; justify-items: center }
+.turn { display: none }
+#view { position: relative; width: 100%; max-width: 1240px; height: 100%; min-height: 0; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; outline: none; -webkit-tap-highlight-color: transparent }
+#view::-webkit-scrollbar { display: none }
+.snap { position: absolute; top: 0; width: 1px; height: 1px; scroll-snap-align: start; scroll-snap-stop: always }
+#flow { height: 100%; padding: 10px 0 14px; column-fill: auto; font-family: var(--book-face); line-height: 1.9; hanging-punctuation: allow-end }
+#flow p { margin: 0; text-indent: 1em; orphans: 2; widows: 2 }
+#flow p.brk { text-align: center; text-indent: 0; color: var(--soft); margin: 1.1em 0 }
+/* 장마다 앞에 놓이는 그림 한 쪽 */
+.plate { break-before: column; break-after: column; break-inside: avoid; position: relative; height: 100%; overflow: hidden; border-radius: 2px }
+.plate:first-child { break-before: auto }
+.plate > img { width: 100%; height: 100%; object-fit: cover; display: block }
+.plate.ink > img { object-fit: contain; object-position: 50% 100% }
+.plate h2 { position: absolute; left: 5%; right: 5%; top: 3.5%; margin: 0; font: 400 clamp(3.4rem, 3.4em, 5.4rem) / .8 var(--brush); color: var(--black); text-align: left }
+.plate small { display: block; width: fit-content; margin: 0 0 .55rem .1rem; padding: .3rem .5rem; background: #b1261c; color: var(--cream); font: 700 .86rem/1 var(--ui); border-radius: 2px; rotate: -2deg }
+.plate.front { display: grid; place-items: center; container-type: size; overflow: visible }
+.front .book { width: min(94cqw, 64cqh) }
+#flow .plate + p { text-indent: 0 }
+#flow .plate + p::first-letter { font: 400 3.1em/0 var(--brush); color: var(--accent) }
+.progress { position: relative; min-height: 30px; padding: 6px 0 calc(env(safe-area-inset-bottom) + 6px); text-align: center; font-size: .78rem; color: var(--soft); font-variant-numeric: tabular-nums; border-top: 1px solid var(--line) }
+#fill { position: absolute; left: 0; top: -1px; height: 2px; background: var(--accent) }
+
+@media (min-width: 1000px) and (hover: hover) {
+  .stage { grid-template-columns: 1fr minmax(0, 1240px) 1fr }
+  .turn { display: block; width: 100%; min-width: 48px; border: 0; background: none; color: var(--soft); font: 300 2.6rem var(--ui) }
+  .turn:hover:not(:disabled) { color: var(--ink) }
+  .turn:disabled { opacity: .2; cursor: default }
+  .two { background: linear-gradient(90deg, transparent calc(50% - 1px), var(--line) calc(50% - 1px) calc(50%), transparent 50%) }
+}
+
+/* ---------- 마지막 쪽 ---------- */
+#after { position: absolute; top: 0; height: 100%; overflow-y: auto; padding: 26px 24px 40px }
+.end { max-width: 34rem; margin: auto }
+.end > img { width: clamp(120px, 20vw, 190px); height: auto; display: block; margin: 0 auto 0 0; border-bottom: 1px solid var(--line) }
+.end h2 { font: 400 3.4rem/.95 var(--brush); margin: 20px 0 18px }
+.end h3 { font: 700 1.1rem var(--book-face); margin: 34px 0 8px; border-top: 1px solid var(--line); padding-top: 22px }
+.back { background: none; border: 0; color: var(--accent); padding: 10px 0; margin: -8px 0 14px; text-decoration: underline; text-underline-offset: 4px }
+.review { display: grid; gap: 14px; margin-bottom: 16px }
+.review label { display: grid; gap: 6px; color: var(--soft); font-size: .9rem }
+.review textarea, .review input[name=nick] { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; background: color-mix(in oklab, var(--bg), white 25%); color: var(--ink); font-size: 1rem; resize: vertical }
+html[data-theme=night] .sheet { background-image: none }
+html[data-theme=night] .review :is(textarea, input[name=nick]) { background: #241c17 }
+.review fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: row-reverse; justify-content: flex-end }
+.review legend { order: 1; float: left; align-self: center; padding: 0 8px 0 0; color: var(--soft); font-size: .9rem }
+.review fieldset input { position: absolute; opacity: 0 }
+.review fieldset label { width: 44px; height: 44px; cursor: pointer; font-size: 2rem; line-height: 44px; color: var(--line) }
+.review fieldset label::before { content: '★' }
+.review fieldset label span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+.review fieldset :is(input:checked, label:hover) ~ label, .review fieldset label:hover { color: var(--accent) }
+.review fieldset input:focus-visible + label { outline: 2px solid var(--accent); border-radius: 8px }
+.review .go { justify-self: start }
+.wish { border: 1.5px solid var(--accent); border-radius: 3px; background: none; color: var(--accent); padding: 13px 24px; font-weight: 650 }
+.wish:disabled { cursor: default; border-style: dashed }
+.say { min-height: 1.6em; color: var(--accent); font-weight: 600 }
+.reviews { list-style: none; padding: 0; margin: 0 } .reviews li { padding: 14px 0; border-bottom: 1px solid var(--line) }
+.reviews b { margin: 0 10px } .reviews time { color: var(--soft); font-size: .82rem } .reviews p { margin: 6px 0 0; white-space: pre-line } .stars { color: var(--accent); letter-spacing: .05em }
