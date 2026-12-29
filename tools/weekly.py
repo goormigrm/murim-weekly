@@ -92,7 +92,7 @@ PLAN = obj(
     chapters=arr(obj(n=I, title=S, purpose=S, beats=arr(S), ending=S), minItems=CHAPTERS, maxItems=CHAPTERS),
     peril=arr(S, minItems=CHAPTERS, maxItems=CHAPTERS), next_door=S, ending=S)
 REVIEW = obj(
-    scores=obj(hook=I, peril=I, logic=I, people=I, fights=I, prose=I, ending=I, next=I, worth_an_hour=I),
+    scores=obj(hook=I, clear=I, peril=I, logic=I, people=I, fights=I, prose=I, ending=I, next=I, worth_an_hour=I),
     guessed_twist_in_chapter=I, best_moment=S,
     problems=arr(obj(ch=I, severity=I, quote=S, issue=S, fix=S)),
     rewrite=arr(obj(ch=I, instruction=S)))
@@ -206,7 +206,7 @@ pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어�
 - peril 은 장마다 한 줄씩 열 줄: 그 장이 끝났을 때 무엇을 잃었고 위험이 어디까지 커졌는지. 앞 장과 같은 크기면 안 된다. chapters 의 ending 은 그 장의 마지막 세 줄에서 벌어지는 일(자료집 8번 "장 끝").
 - next_door 는 마지막 장면에서 열리는 더 큰 물음, 그것을 앞에서 심은 장 둘 이상, 마지막 한 줄.''', lore, PLAN))
     plan = step('21_plan.json', lambda: ask(f'''아래는 네가 짠 설계다. 독자의 눈으로 흠을 찾아 고친 최종 설계를 내라.
-따질 것: 인물이 줄거리 때문에 멍청해지는 곳, 우연으로 풀리는 곳, 독자가 3장 전에 반전을 맞힐 곳, 악역의 까닭이 약한 곳, 대결이 이치 없이 힘으로 끝나는 곳, 시간과 거리와 돈과 부상이 어긋나는 곳, 두 장이 같은 일을 하는 곳, 주인공이 고르지 않고 끌려가는 곳. 위험이 커지지 않고 머무는 장, 적이 약하거나 멍청한 곳, 싸움이 네 번보다 적거나 서로 닮은 곳, 답을 다 주고 끝나는 장, 마지막 장면을 읽고도 다음 편이 궁금하지 않은 까닭.
+따질 것: 인물이 줄거리 때문에 멍청해지는 곳, 우연으로 풀리는 곳, 독자가 3장 전에 반전을 맞힐 곳, 악역의 까닭이 약한 곳, 대결이 이치 없이 힘으로 끝나는 곳, 시간과 거리와 돈과 부상이 어긋나는 곳, 두 장이 같은 일을 하는 곳, 주인공이 고르지 않고 끌려가는 곳. 위험이 커지지 않고 머무는 장, 적이 약하거나 멍청한 곳, 싸움이 네 번보다 적거나 서로 닮은 곳, 답을 다 주고 끝나는 장, 마지막 장면을 읽고도 다음 편이 궁금하지 않은 까닭. 한 번 읽어서 따라올 수 없게 얽힌 곳(자료집 8번 "얽히되 길을 잃지 않게"의 수를 넘긴 것은 줄이거나 합친다).
 고친 설계 전체를 같은 형식으로 낸다.
 {json.dumps(draft, ensure_ascii=False)}''', lore, PLAN))
 
@@ -231,9 +231,9 @@ pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어�
 
     for r in (1, 2, 3):
         rv = step(f'4{r}_review.json', lambda: ask(f'''아래 무협 소설을 처음부터 끝까지 읽어라. 너는 무협을 수백 권 읽은 까다로운 독자이자 편집장이다. 설계도는 보지 못했다.
-점수는 1~10. 7은 "읽을 만하다", 9는 "남에게 권한다". 후하게 주지 마라. peril 은 위험과 시련이 장마다 커져 손에 땀이 나는지, next 는 다 읽고 다음 편을 당장 보고 싶은지다.
-problems: 앞뒤가 안 맞는 곳(시간, 거리, 부상, 물건의 위치, 누가 무엇을 아는지), 지루한 곳, 억지, 설명이 넘치는 곳, 모두 같은 목소리로 말하는 곳, 어순이 어색하거나 번역투인 문장, 무협지의 말맛이 나지 않는 대사, 기계가 쓴 티가 나는 문장 버릇. severity 3은 독자가 책을 덮을 흠, 2는 거슬림, 1은 다듬기. quote 는 본문 그대로.
-rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇을 바꿀지 구체적으로 지시하라. hook, peril, fights, ending, next 가운데 8 아래인 것이 있으면 그 점수를 끌어내린 장을 반드시 적어라. 모두 8 이상이면 비워도 된다.
+점수는 1~10. 7은 "읽을 만하다", 9는 "남에게 권한다". 후하게 주지 마라. clear 는 되짚지 않고 한 번 읽어서 누가 무엇을 왜 하는지 다 따라올 수 있는지, peril 은 위험과 시련이 장마다 커져 손에 땀이 나는지, next 는 다 읽고 다음 편을 당장 보고 싶은지다.
+problems: 길을 잃은 곳(누구인지, 왜인지, 규칙이 무엇인지 되짚어야 했던 곳), 앞뒤가 안 맞는 곳(시간, 거리, 부상, 물건의 위치, 누가 무엇을 아는지), 지루한 곳, 억지, 설명이 넘치는 곳, 모두 같은 목소리로 말하는 곳, 어순이 어색하거나 번역투인 문장, 무협지의 말맛이 나지 않는 대사, 기계가 쓴 티가 나는 문장 버릇. severity 3은 독자가 책을 덮을 흠, 2는 거슬림, 1은 다듬기. quote 는 본문 그대로.
+rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇을 바꿀지 구체적으로 지시하라. hook, clear, peril, fights, ending, next 가운데 8 아래인 것이 있으면 그 점수를 끌어내린 장을 반드시 적어라. 모두 8 이상이면 비워도 된다.
 
 {full(chs, plan)}''', editor + '\n\n' + style, REVIEW))
         log(f'비평 {r}회', rv['scores'], '다시 쓸 장', [x['ch'] for x in rv['rewrite']])
