@@ -18,9 +18,10 @@ export const shelf = await fetch('books/index.json', { cache: 'no-cache' }).then
 /** 평과 후속작 서버. 주소가 없으면 null 을 돌려준다. */
 export async function call(path, body) {
   if (!shelf.api) return null
-  const r = await fetch(shelf.api + path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const late = '서버에 닿지 못했습니다. 잠시 뒤 다시 해 주세요.'
+  const r = await fetch(shelf.api + path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { throw new Error(late) })
   const d = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(d.error ?? '서버가 답하지 않습니다. 잠시 뒤 다시 해 주세요.')
+  if (!r.ok) throw new Error(d.error ?? late)
   return d
 }
 
@@ -32,7 +33,7 @@ export const FREE = `이곳은 책을 팔거나 돈을 받지 않습니다.
 소설과 그림은 모두 AI가 만들었고, 저작권을 주장하지 않습니다(CC0).
 누구나 읽고, 옮기고, 나누어도 됩니다.
 인물과 문파와 사건은 지어낸 것입니다.
-다만 철면수심의 이름과 캐릭터는 철면수심 님의 것입니다.
+철면수심의 이름과 캐릭터는 철면수심 님의 것이며, 허락을 받아 썼습니다.
 읽은 사람 수와 쪽 수만 이름 없이 셉니다.`
 
 /** el('p.note', { id: 'x' }, '글', 자식) */

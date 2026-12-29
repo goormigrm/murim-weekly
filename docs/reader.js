@@ -63,23 +63,29 @@ const still = matchMedia('(prefers-reduced-motion: reduce)')
 let goal = 0 // 넘어가는 중에 또 눌러도 한 쪽씩 더 가게
 function go(n, now) {
   goal = Math.min(Math.max(n, 0), pages)
+  if (!moving) mark(goal) // 넘어가는 사이에 글꼴이 도착해 쪽을 다시 짜도 가려던 곳으로 간다
   view.scrollTo({ left: goal * W, behavior: now || still.matches || Math.abs(goal - page) > 3 ? 'instant' : 'smooth' })
+}
+
+/** n 쪽을 읽던 자리로 삼는다 */
+function mark(n) {
+  atEnd = n >= pages
+  if (atEnd) { // 평 쪽은 읽던 자리로 치지 않는다. 마지막 쪽에서 넘어왔을 때만 다 읽은 것
+    if (pos.pages === pages && pos.page === pages - 1) Object.assign(pos, { done: true, pct: 100 })
+  } else {
+    if (pages === pos.pages && n !== pos.page) { // 화면이나 글자가 바뀐 것이면 읽던 문단을 그대로 둔다
+      const first = paras.findIndex((p) => endPageOf(p) >= n)
+      pos.p = pageOf(paras[first]) < n && pageOf(paras[first + 1] ?? paras[first]) === n ? first + 1 : first
+    }
+    Object.assign(pos, { page: n, pages, pct: pos.done ? 100 : Math.min(99, Math.round((n / pages) * 100)) })
+  }
 }
 
 /** 넘기기가 멈춘 자리에서: 자리 저장, 아래 막대 */
 function settle() {
   if (moving) return
   page = goal = Math.round(view.scrollLeft / W)
-  atEnd = page >= pages
-  if (atEnd) { // 평 쪽은 읽던 자리로 치지 않는다. 마지막 쪽에서 넘어왔을 때만 다 읽은 것
-    if (pos.pages === pages && pos.page === pages - 1) Object.assign(pos, { done: true, pct: 100 })
-  } else {
-    if (pages === pos.pages && page !== pos.page) { // 화면이나 글자가 바뀐 것이면 읽던 문단을 그대로 둔다
-      const first = paras.findIndex((p) => endPageOf(p) >= page)
-      pos.p = pageOf(paras[first]) < page && pageOf(paras[first + 1] ?? paras[first]) === page ? first + 1 : first
-    }
-    Object.assign(pos, { page, pages, pct: pos.done ? 100 : Math.min(99, Math.round((page / pages) * 100)) })
-  }
+  mark(page)
   store.set('pos:' + id, pos)
   touched = Date.now()
   if (!atEnd && !seen.has(page)) { seen.add(page); turned++ } // 멈춰서 본 서로 다른 쪽만 센다
@@ -98,7 +104,7 @@ function report() {
   tell('/read', { book: id, secs, turned, pct: pos.pct })
   secs = turned = 0
 }
-setInterval(report, 120_000)
+setInterval(report, 300_000)
 
 let timer
 view.addEventListener('scroll', () => { clearTimeout(timer); timer = setTimeout(settle, 120) }, { passive: true })
@@ -114,6 +120,12 @@ view.addEventListener('click', (e) => {
   if (x < 0.3) go(goal - 1)
   else if (x > 0.7) go(goal + 1)
 })
+let rolled = 0
+view.addEventListener('wheel', (e) => { // 바퀴 한 칸에 한 쪽. 판을 쓸어 줄줄이 오는 것은 한 번으로 친다
+  if (after.contains(e.target) || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+  if (e.timeStamp - rolled > 120) go(goal + Math.sign(e.deltaY))
+  rolled = e.timeStamp
+}, { passive: true })
 addEventListener('keydown', (e) => {
   if (e.target.matches('input, textarea, button, a') && !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target.matches('input, textarea')) return
   const to = { ArrowRight: goal + 1, PageDown: goal + 1, ' ': goal + 1, ArrowLeft: goal - 1, PageUp: goal - 1, Home: 0, End: pages - 1 }[e.key]

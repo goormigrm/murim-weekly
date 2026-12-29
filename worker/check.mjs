@@ -37,7 +37,7 @@ await beacon('/read', { ...a, secs: 80, turned: 10, pct: 35 })
 await beacon('/read', { ...b, secs: 1e9, turned: 1e9, pct: 1e9 })
 await beacon('/read', { ...b, secs: -5, turned: 'x', pct: null })
 const html = await (await admin()).text(), part = html.slice(html.indexOf(`<h3>${book}`)).split('</section>')[0]
-for (const want of ['편 사람</dt><dd>2명', '끝까지 읽은 사람</dt><dd>1명', '평균 진행</dt><dd>70%', '평균 41쪽', '평균 3분', '40~49%: 1명', '끝까지: 1명']) assert.ok(part.includes(want), `${want} 없음\n${part}`)
+for (const want of ['편 사람</dt><dd>2명', '끝까지 읽은 사람</dt><dd>1명', '평균 진행</dt><dd>70%', '평균 41쪽', '평균 4분', '40~49%: 1명', '끝까지: 1명']) assert.ok(part.includes(want), `${want} 없음\n${part}`)
 assert.ok(!html.includes('<img') && !html.includes(a.reader), '평의 꺾쇠는 글자로, 이름표는 안 보인다')
 
 const del = (key, origin) => fetch(API + '/remove', { method: 'POST', redirect: 'manual', headers: { origin, authorization: 'Basic ' + btoa('x:' + key), 'content-type': 'application/x-www-form-urlencoded' }, body: 'id=' + d.reviews[0].id }).then((r) => r.status)

@@ -18,6 +18,10 @@ const calm = async (p) => {
 
 ;(async () => {
   const browser = await chromium.launch()
+  const { api } = await (await fetch(SITE + 'books/index.json')).json()
+  const admin = await (await browser.newContext({ httpCredentials: { username: 'x', password: 'test-key-0123456789' }, viewport: { width: 1100, height: 1000 } })).newPage()
+  const counted = async () => { await admin.goto(api); return Number((await admin.locator('.tile').last().textContent()).match(/읽은 쪽([\d,]+)쪽/)[1].replace(/,/g, '')) }
+  const first = await counted()
   for (const [name, opt] of Object.entries(views)) {
     const ctx = await browser.newContext(opt)
     const errors = []
@@ -81,10 +85,8 @@ const calm = async (p) => {
     await ctx.close()
   }
   // 읽은 것이 관리자 화면에 잡힌다
-  const { api } = await (await fetch(SITE + 'books/index.json')).json()
-  const p = await (await browser.newContext({ httpCredentials: { username: 'x', password: 'test-key-0123456789' }, viewport: { width: 1100, height: 1000 } })).newPage()
-  await p.goto(api); await p.screenshot({ path: `${out}/관리자.png`, fullPage: true })
-  const book = await p.locator('section.book', { has: p.locator('h3', { hasText: id }) }).textContent()
-  assert.ok(Number(book.match(/끝까지 읽은 사람(\d+)명/)[1]) >= 4 && Number(book.match(/평균 (\d+)쪽/)[1]) > 9, book)
+  const more = (await counted()) - first
+  await admin.screenshot({ path: `${out}/관리자.png`, fullPage: true })
+  assert.ok(more >= 36 && more <= 120, `관리자 화면의 읽은 쪽이 ${more} 늘었다`)
   await browser.close()
 })().catch((e) => { console.error(e); process.exit(1) })

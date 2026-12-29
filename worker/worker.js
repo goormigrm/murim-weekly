@@ -11,7 +11,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { page } from './admin.js'
 
 const SITES = ['https://goormigrm.github.io', 'http://localhost:8080']
-const PER_IP = 100 // 한 주소에서 하루에 새로 생기는 사람과 (사람, 책) 수. 숫자를 부풀리는 장난을 막는다
+const PER_IP = 3000 // 한 주소에서 하루에 새로 생기는 사람과 (사람, 책) 수. 휴대폰은 통신사 주소 하나를 여럿이 나눠 쓰므로 넉넉히
 const BOOK = /^\d{4}w\d{2}$/
 const READER = /^[0-9a-f-]{36}$/
 const day = (t = Date.now()) => new Date(t + 9 * 3600_000).toISOString().slice(0, 10)
@@ -30,11 +30,13 @@ export class Store extends DurableObject {
 
   rows(q, ...a) { return this.sql.exec(q, ...a).toArray() }
 
+  /** 첫 화면을 열 때마다 부르므로 바뀔 때만 다시 센다 */
   stats() {
+    if (this.memo) return this.memo
     const out = {}
     for (const r of this.rows('SELECT book, COUNT(*) n, AVG(stars) avg FROM reviews GROUP BY book')) out[r.book] = { n: r.n, avg: r.avg, votes: 0 }
     for (const r of this.rows('SELECT book, COUNT(*) votes FROM wishes GROUP BY book')) out[r.book] = { n: 0, avg: 0, ...out[r.book], votes: r.votes }
-    return out
+    return (this.memo = out)
   }
 
   list(book) {
@@ -91,12 +93,13 @@ export class Store extends DurableObject {
       return {}
     }
     if (!opened) return { error: '책을 먼저 열어 주세요.' }
-    if (path === '/read') { // 2분마다, 그리고 화면을 떠날 때 온다. 그 사이에 있을 수 없는 숫자는 자른다
-      const cap = (v, max) => Math.min(max, Math.max(0, Math.round(Number(v)) || 0)), turned = cap(d.turned, 60), secs = cap(d.secs, 150), pct = cap(d.pct, 100)
+    if (path === '/read') { // 5분마다, 그리고 화면을 떠날 때 온다. 그 사이에 있을 수 없는 숫자는 자른다
+      const cap = (v, max) => Math.min(max, Math.max(0, Math.round(Number(v)) || 0)), turned = cap(d.turned, 60), secs = cap(d.secs, 320), pct = cap(d.pct, 100)
       this.sql.exec('INSERT INTO reads VALUES (?, ?, ?, ?, ?) ON CONFLICT (book, reader) DO UPDATE SET pct = MAX(pct, excluded.pct), turned = turned + excluded.turned, secs = secs + excluded.secs', d.book, d.reader, pct, turned, secs)
       this.sql.exec('UPDATE days SET turned = turned + ?, secs = secs + ? WHERE day = ? AND reader = ?', turned, secs, day(), d.reader)
       return {}
     }
+    this.memo = null
     if (path === '/sequel') {
       this.sql.exec('INSERT OR IGNORE INTO wishes VALUES (?, ?)', d.book, d.reader)
       return {}
@@ -108,7 +111,7 @@ export class Store extends DurableObject {
     return {}
   }
 
-  remove(id) { return this.sql.exec('DELETE FROM reviews WHERE id = ?', id).rowsWritten }
+  remove(id) { this.memo = null; return this.sql.exec('DELETE FROM reviews WHERE id = ?', id).rowsWritten }
 }
 
 const same = async (a, b) => {

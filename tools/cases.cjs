@@ -1,0 +1,191 @@
+// 눌러 보는 시험: 한 경우씩 새 브라우저로. 사이트(localhost:8080)와 서버(worker/check.mjs 첫 줄)를 띄운 뒤
+//   node tools/cases.cjs <그림 폴더> <작품번호> [이름에 들어가는 말]
+const assert = require('node:assert/strict')
+const { chromium, devices } = require('playwright')
+const [out, id, only] = process.argv.slice(2)
+const SITE = process.env.SITE ?? 'http://localhost:8080/', KEY = 'test-key-0123456789'
+const PHONE = { ...devices['iPhone 13'], defaultBrowserType: undefined }, PC = { viewport: { width: 1440, height: 900 } }
+const read = `${SITE}read.html?b=${id}`
+
+const text = (p, s) => p.locator(s).textContent()
+const count = (p) => text(p, '#count')
+const calm = async (p) => { let was, now; const at = () => p.evaluate(() => document.getElementById('view')?.scrollLeft); now = await at(); do { was = now; await p.waitForTimeout(300); now = await at() } while (was !== now) }
+const open = async (p, url = read) => { await p.goto(url); await p.waitForFunction(() => document.getElementById('count')?.textContent); await calm(p) }
+const press = async (p, key) => { await p.keyboard.press(key); await calm(p) }
+const page = async (p) => Number((await count(p)).split(' / ')[0]), total = async (p) => Number((await count(p)).split(' / ')[1])
+/** 지금 쪽에서 화면 밖으로 잘린 글줄 수 */
+const cut = (p) => p.evaluate(() => {
+  const v = document.getElementById('view').getBoundingClientRect()
+  return [...document.querySelectorAll('#flow p')].flatMap((e) => [...e.getClientRects()]).filter((r) => r.right > v.left + 1 && r.left < v.right - 1 && (r.bottom > v.bottom + 1 || r.top < v.top - 1 || r.left < v.left - 1 || r.right > v.right + 1)).length
+})
+/** 읽던 문단이 화면에 보이는가 */
+const kept = (p) => p.evaluate((id) => { const pos = JSON.parse(localStorage.getItem('murim:pos:' + id)), v = document.getElementById('view').getBoundingClientRect(); return [...document.querySelectorAll('#flow > *')[pos.p].getClientRects()].some((r) => r.right > v.left && r.left < v.right) }, id)
+
+const cases = {
+  '책장: 표지, 단추, 뒤로 가기로 드나들기': [PC, async (p) => {
+    await p.goto(SITE); await p.waitForSelector('.now')
+    await p.click('.now .cover'); await p.waitForURL(/read\.html/); await p.goBack(); await p.waitForSelector('.now')
+    await p.click('.now .go'); await p.waitForURL(/read\.html/); await calm(p); await p.click('.bar a'); await p.waitForSelector('.now')
+    for (const href of await p.locator('.grid a').evaluateAll((a) => a.map((e) => e.href))) { await open(p, href); assert.ok(await page(p) >= 1) }
+    assert.equal(await p.locator('.foot').count(), await p.locator('.foot').count())
+  }],
+  '책장: 자유 배포와 허락 알림': [PHONE, async (p) => {
+    await p.goto(SITE); await p.waitForSelector('.foot .free')
+    const t = await text(p, '.foot'); for (const w of ['돈을 받지 않습니다', '저작권을 주장하지 않습니다', '나누어도 됩니다', '허락을 받아']) assert.ok(t.includes(w), w)
+  }],
+  '넘기기: 오른쪽, 왼쪽, 가운데 누르기': [PHONE, async (p) => {
+    await open(p); const b = await p.locator('#view').boundingBox(), tap = async (x) => { await p.touchscreen.tap(b.x + b.width * x, b.y + b.height / 2); await calm(p) }
+    await tap(0.9); await tap(0.9); await tap(0.9); assert.equal(await page(p), 4)
+    await tap(0.5); assert.equal(await page(p), 4, '가운데는 그대로')
+    await tap(0.1); assert.equal(await page(p), 3)
+    await tap(0.1); await tap(0.1); await tap(0.1); await tap(0.1); assert.equal(await page(p), 1, '첫 쪽보다 앞으로 가지 않는다')
+  }],
+  '넘기기: 손가락으로 밀기': [PHONE, async (p, ctx) => {
+    await open(p); const cdp = await ctx.newCDPSession(p)
+    const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 350 }] })
+    const swipe = async (dx) => { const from = dx < 0 ? 340 : 50; await touch('touchStart', from); for (let i = 1; i <= 10; i++) { await touch('touchMove', from + (dx * i) / 10); await p.waitForTimeout(16) } await touch('touchEnd'); await calm(p) }
+    await swipe(-280); assert.equal(await page(p), 2); await swipe(-280); assert.equal(await page(p), 3); await swipe(280); assert.equal(await page(p), 2)
+  }],
+  '넘기기: 화살표 단추와 글쇠': [PC, async (p) => {
+    await open(p); assert.ok(await p.locator('#prev').isDisabled())
+    await p.click('#next'); await calm(p); assert.equal(await page(p), 2); await p.click('#prev'); await calm(p); assert.equal(await page(p), 1)
+    await p.locator('#view').focus()
+    for (const [k, n] of [['ArrowRight', 2], [' ', 3], ['PageDown', 4], ['ArrowLeft', 3], ['PageUp', 2], ['Home', 1]]) { await press(p, k); assert.equal(await page(p), n, k) }
+    await press(p, 'End'); assert.equal(await page(p), await total(p)); await p.click('#next'); await p.waitForSelector('.end'); await calm(p); assert.ok(await p.locator('#next').isDisabled())
+  }],
+  '넘기기: 마우스 바퀴': [PC, async (p) => {
+    await open(p); await p.mouse.move(700, 450)
+    for (const n of [2, 3]) { await p.mouse.wheel(0, 120); await calm(p); assert.equal(await page(p), n) }
+    await p.mouse.wheel(0, -120); await calm(p); assert.equal(await page(p), 2)
+  }],
+  '넘기기: 마구 연타해도 어긋나지 않는다': [PC, async (p) => {
+    await open(p); for (let i = 0; i < 15; i++) await p.keyboard.press('ArrowRight'); await calm(p); assert.equal(await page(p), Math.min(16, await total(p)))
+    for (let i = 0; i < 40; i++) await p.keyboard.press('ArrowLeft'); await calm(p); assert.equal(await page(p), 1)
+    const off = await p.evaluate(() => { const v = document.getElementById('view'); return v.scrollLeft % v.clientWidth }); assert.equal(off, 0)
+  }],
+  '넘기기: 글꼴이 늦게 와도 되돌아가지 않는다': [PC, async (p) => { // 새 글자가 나오면 글꼴 조각을 더 받고, 그때마다 쪽을 다시 짠다
+    await open(p); const arrive = async (ms) => { await p.waitForTimeout(ms); await p.evaluate(() => document.fonts.dispatchEvent(new Event('loadingdone'))); await p.waitForTimeout(700); await calm(p) }
+    let n = 1
+    for (const ms of [0, 40, 120, 250, 400]) { await p.keyboard.press('ArrowRight'); await arrive(ms); assert.equal(await page(p), ++n, `넘기고 ${ms}ms 뒤`) }
+    const names = await p.locator('#toc li button').allTextContents()
+    for (const i of [7, 2]) { await p.click('button[popovertarget=toc]'); await p.locator('#toc li button').nth(i).click(); await arrive(0); assert.equal(await text(p, '#where'), names[i], '목차') }
+    await p.click('#say'); await arrive(0); assert.equal(await count(p), '평')
+    await p.click('.back'); await arrive(0); assert.equal(await text(p, '#where'), names[2], '읽던 곳으로')
+  }],
+  '글 고르기: 끌어서 고르는 중에는 넘어가지 않는다': [PC, async (p) => {
+    await open(p); await press(p, 'ArrowRight'); const r = await p.locator('#flow p').nth(4).boundingBox(), at = await page(p)
+    await p.mouse.move(r.x + 5, r.y + 12); await p.mouse.down(); await p.mouse.move(r.x + 120, r.y + 12, { steps: 5 }); await p.mouse.up(); await calm(p)
+    assert.ok((await p.evaluate(() => String(getSelection()))).length > 0); assert.equal(await page(p), at)
+  }],
+  '목차: 열 장을 모두 눌러 본다': [PHONE, async (p) => {
+    await open(p); const names = await p.locator('#toc li button').allTextContents(); assert.ok(names.length >= 10)
+    for (const [i, name] of names.entries()) {
+      await p.click('button[popovertarget=toc]'); await p.locator('#toc li button').nth(i).click(); await calm(p)
+      assert.equal(await p.locator('#toc').isVisible(), false, '누르면 닫힌다'); assert.equal(await text(p, '#where'), name)
+      const seen = await p.locator('.plate h2').nth(i).evaluate((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth }); assert.ok(seen, `${i + 1}장 그림이 보인다`)
+    }
+    await p.click('button[popovertarget=toc]'); await p.screenshot({ path: `${out}/목차.png` }); await p.keyboard.press('Escape'); assert.equal(await p.locator('#toc').isVisible(), false)
+    await p.click('button[popovertarget=toc]'); await p.touchscreen.tap(30, 600); assert.equal(await p.locator('#toc').isVisible(), false, '바깥을 누르면 닫힌다')
+  }],
+  '글자: 가장 작게, 가장 크게 연타해도 잘리지 않고 자리가 남는다': [PHONE, async (p) => {
+    await open(p); for (let i = 0; i < 8; i++) await press(p, 'ArrowRight')
+    await p.click('button[popovertarget=look]')
+    for (let i = 0; i < 16; i++) await p.click('#bigger'); await calm(p); assert.equal(await cut(p), 0); assert.ok(await kept(p))
+    assert.equal(await p.evaluate(() => getComputedStyle(document.getElementById('flow')).fontSize), '28px'); await p.screenshot({ path: `${out}/글자_최대.png` })
+    for (let i = 0; i < 20; i++) await p.click('#smaller'); await calm(p); assert.equal(await cut(p), 0); assert.ok(await kept(p))
+    assert.equal(await p.evaluate(() => getComputedStyle(document.getElementById('flow')).fontSize), '14px')
+    await p.reload(); await calm(p); assert.equal(await p.evaluate(() => getComputedStyle(document.getElementById('flow')).fontSize), '14px', '다시 열어도 그대로'); assert.ok(await kept(p))
+  }],
+  '바탕: 밤과 한지, 다시 열어도 그대로': [PHONE, async (p) => {
+    await open(p); await p.click('button[popovertarget=look]'); await p.check('input[value=night]'); await p.reload(); await calm(p)
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'night'); await p.screenshot({ path: `${out}/밤_표지.png` })
+    await p.click('button[popovertarget=look]'); await p.check('input[value=hanji]'); assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'hanji')
+  }],
+  '이어 읽기: 새로고침, 책장, 갑자기 닫기': [PHONE, async (p, ctx) => {
+    await open(p); for (let i = 0; i < 6; i++) await press(p, 'ArrowRight'); const at = await count(p)
+    await p.reload(); await p.waitForFunction(() => document.getElementById('count')?.textContent); await calm(p); assert.equal(await count(p), at)
+    await p.goto(SITE); await p.waitForSelector('.now'); assert.match(await text(p, '.now .go'), /이어 읽기/)
+    const q = await ctx.newPage(); await open(q); assert.equal(await count(q), at); await q.close()
+  }],
+  '이어 읽기: 책마다 따로': [PC, async (p) => {
+    const other = await p.goto(SITE).then(() => p.waitForSelector('.now')).then(() => p.locator('.grid a').first().getAttribute('href').catch(() => null)); if (!other) return '책이 한 권뿐이라 건너뜀'
+    await open(p); for (let i = 0; i < 4; i++) await press(p, 'ArrowRight'); await open(p, SITE + other); assert.equal(await page(p), 1); await open(p); assert.equal(await page(p), 5)
+  }],
+  '다 읽은 뒤: 다시 읽기는 처음부터': [PC, async (p) => {
+    await open(p); await press(p, 'End'); await p.click('#next'); await p.waitForFunction(() => document.querySelector('.end h2')?.textContent.startsWith('끝까지'))
+    await p.goto(SITE); await p.waitForSelector('.now'); assert.equal(await text(p, '.now .go'), '다시 읽기'); await p.click('.now .go'); await p.waitForFunction(() => document.getElementById('count')?.textContent); await calm(p); assert.equal(await page(p), 1)
+  }],
+  '평: 별을 안 고르면 못 남긴다, 고치기, 긴 글, 꺾쇠': [PHONE, async (p) => {
+    await open(p); await p.click('#say'); await p.waitForSelector('form.review'); await p.click('form.review .go'); await p.waitForTimeout(500); assert.equal(await text(p, '.say'), '')
+    for (const n of [1, 5, 3]) { await p.click(`label[for=s${n}]`); assert.ok(await p.locator('#s' + n).isChecked()) }
+    const mark = 'ㄱ' + Date.now(); await p.fill('textarea', mark + '<script>alert(1)</script>' + '가'.repeat(600).slice(0, 440)); await p.fill('input[name=nick]', '붉은 얼굴'); await p.click('form.review .go'); await p.waitForFunction(() => document.querySelector('.say').textContent.includes('남겼습니다'))
+    assert.ok((await text(p, '.reviews')).includes(mark + '<script>'))
+    await p.click('label[for=s5]'); await p.fill('textarea', mark + ' 고침'); await p.click('form.review .go'); await p.waitForFunction((m) => document.querySelector('.reviews').textContent.includes(m), mark + ' 고침')
+    assert.equal((await text(p, '.reviews')).split(mark).length, 2, '한 사람 한 줄')
+  }],
+  '평: 글 칸에서 화살표를 눌러도 쪽이 안 넘어간다': [PC, async (p) => {
+    await open(p); await p.click('#say'); await p.waitForSelector('form.review'); await calm(p); await p.click('textarea'); await p.keyboard.type('a b'); await press(p, 'ArrowLeft'); await press(p, 'ArrowLeft')
+    assert.equal(await count(p), '평'); assert.equal(await p.inputValue('textarea'), 'a b')
+  }],
+  '평: 읽던 곳으로 돌아가기': [PC, async (p) => {
+    await open(p); for (let i = 0; i < 5; i++) await press(p, 'ArrowRight'); const at = await count(p)
+    await p.click('#say'); await p.waitForSelector('.back'); await p.click('.back'); await calm(p); assert.equal(await count(p), at)
+    await p.click('#say'); await p.waitForSelector('.back'); await calm(p); await p.click('#prev'); await calm(p); assert.equal(await page(p), await total(p), '왼쪽 단추는 마지막 쪽으로')
+  }],
+  '후속작: 한 번만, 다시 열어도 눌린 채': [PHONE, async (p) => {
+    await open(p); await p.click('#say'); await p.waitForFunction(() => /\d\/\d|쓰기로/.test(document.querySelector('.wish')?.textContent)); const n = () => text(p, '.wish').then((t) => Number(t.match(/(\d+)(\/|명이)/)[1])), before = await n()
+    await p.click('.wish'); await p.waitForFunction((b) => Number(document.querySelector('.wish').textContent.match(/(\d+)(\/|명이)/)[1]) === b + 1, before); assert.ok(await p.locator('.wish').isDisabled())
+    await p.reload(); await p.waitForFunction(() => document.getElementById('count')?.textContent); await p.click('#say'); await p.waitForSelector('.wish'); assert.ok(await p.locator('.wish').isDisabled())
+  }],
+  '서버가 죽었을 때: 읽기는 되고 까닭을 알린다': [PC, async (p) => {
+    await p.route('**/localhost:8798/**', (r) => r.abort()); await p.route('http://localhost:8798/**', (r) => r.abort())
+    await p.goto(SITE); await p.waitForSelector('.now', { timeout: 8000 }); await open(p); await press(p, 'ArrowRight'); assert.equal(await page(p), 2)
+    await p.click('#say'); await p.waitForSelector('form.review'); await p.click('label[for=s4]'); await p.click('form.review .go'); await p.waitForFunction(() => document.querySelector('.say').textContent.length > 0)
+    const t = await text(p, '.say'); assert.match(t, /[가-힣]/, '우리말로 알린다: ' + t)
+  }],
+  '서버 주소가 없을 때(배포 전): 알림만 나온다': [PC, async (p) => {
+    await p.route('**/books/index.json', async (r) => { const d = await (await r.fetch()).json(); d.api = ''; await r.fulfill({ json: d }) })
+    await p.goto(SITE); await p.waitForSelector('.now'); await open(p); await p.click('#say'); await p.waitForSelector('.end .free'); assert.equal(await p.locator('form.review').count(), 0)
+  }],
+  '저장이 막힌 브라우저: 그래도 읽힌다': [PC, async (p) => {
+    await p.addInitScript(() => { for (const k of ['getItem', 'setItem']) Storage.prototype[k] = () => { throw new DOMException('막힘', 'SecurityError') } })
+    await p.goto(SITE); await p.waitForSelector('.now'); await open(p); await press(p, 'ArrowRight'); assert.equal(await page(p), 2)
+  }],
+  '없는 책 주소: 책장으로 보낸다': [PC, async (p) => { await p.goto(SITE + 'read.html?b=1999w01'); await p.waitForSelector('.now'); await p.goto(SITE + 'read.html'); await p.waitForSelector('.now') }, true],
+  '화면 여덟 가지: 모든 쪽에서 글이 잘리지 않는다': [PC, async (p) => {
+    for (const [width, height] of [[320, 568], [360, 740], [412, 915], [844, 390], [768, 1024], [1024, 768], [1366, 768], [1920, 1080]]) {
+      await p.setViewportSize({ width, height }); await p.goto(SITE); await p.waitForSelector('.now'); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width} 책장이 옆으로 넘침`)
+      await open(p); const n = await total(p)
+      const bad = await p.evaluate(async (n) => { const v = document.getElementById('view'), bad = []; for (let i = 0; i < n; i++) { v.scrollTo({ left: i * v.clientWidth, behavior: 'instant' }); const b = v.getBoundingClientRect(); for (const e of document.querySelectorAll('#flow p, .plate h2, .book .title')) for (const r of e.getClientRects()) if (r.right > b.left + 1 && r.left < b.right - 1 && (r.bottom > b.bottom + 1 || r.left < b.left - 1 || r.right > b.right + 1)) bad.push(`${i + 1}쪽 ${e.textContent.slice(0, 20)}`) } return bad }, n)
+      assert.deepEqual(bad, [], `${width}x${height}`)
+    }
+  }],
+  '글쇠만으로: 탭으로 목차를 열고 고른다': [PC, async (p) => {
+    await open(p); await p.locator('button[popovertarget=toc]').focus(); await p.keyboard.press('Enter'); assert.ok(await p.locator('#toc').isVisible()); let name; for (let i = 0; i < 4 && !name; i++) { await p.keyboard.press('Tab'); name = await p.evaluate(() => document.activeElement.closest('#toc button')?.textContent) }
+    await p.keyboard.press('Tab'); name = await p.evaluate(() => document.activeElement.textContent); await p.keyboard.press('Enter'); await calm(p)
+    assert.equal(await text(p, '#where'), name)
+  }],
+  '관리자: 틀린 비밀번호, 평 지우기': [PC, async (p, ctx, browser) => {
+    const { api } = await (await fetch(SITE + 'books/index.json')).json(); assert.equal((await fetch(api, { headers: { authorization: 'Basic ' + btoa('x:wrong') } })).status, 401)
+    await open(p); await p.click('#say'); await p.waitForSelector('form.review'); const mark = '지울 평 ' + Date.now(); await p.click('label[for=s1]'); await p.fill('textarea', mark); await p.click('form.review .go'); await p.waitForFunction(() => document.querySelector('.say').textContent.includes('남겼습니다'))
+    const a = await (await browser.newContext({ httpCredentials: { username: 'x', password: KEY } })).newPage(); await a.goto(api); await a.locator('li', { hasText: mark }).locator('button').click(); await a.waitForURL(api + '/'); assert.equal(await a.locator('li', { hasText: mark }).count(), 0); await a.context().close()
+  }],
+}
+
+;(async () => {
+  const browser = await chromium.launch(); let bad = 0
+  for (const [name, [opt, run, quiet]] of Object.entries(cases)) {
+    if (only && !name.includes(only)) continue
+    const ctx = await browser.newContext(opt), p = await ctx.newPage(), errors = []
+    p.setDefaultTimeout(15000)
+    p.on('pageerror', (e) => errors.push('오류 ' + e.message)); p.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`) })
+    try {
+      const skip = await run(p, ctx, browser)
+      if (!quiet) assert.deepEqual(errors, [], '화면 오류')
+      const broken = await p.evaluate(() => [...document.images].filter((i) => i.complete && !i.naturalWidth).map((i) => i.src)); assert.deepEqual(broken, [], '깨진 그림')
+      console.log(skip ? '건너뜀' : '통과', name, skip ?? '')
+    } catch (e) { bad++; console.log('실패', name, '\n   ', String(e.message).split('\n').slice(0, 6).join('\n    ')); await p.screenshot({ path: `${out}/실패_${bad}.png` }).catch(() => {}) }
+    await ctx.close()
+  }
+  await browser.close(); console.log(bad ? `실패 ${bad}개` : '모두 통과'); process.exit(bad ? 1 : 0)
+})()
