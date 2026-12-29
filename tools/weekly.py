@@ -340,10 +340,19 @@ def publish(book, plan, chs, art, prev_id):
     log('발행 준비', book, meta['title'], f'{n}자 {meta["minutes"]}분, 그림', sum(1 for c in chapters if c['image']) + meta['cover'])
 
 
+def this_week(books, today):
+    """이번에 낼 작품번호. 나온 지 나흘이 안 된 편이 있으면 그 편을 이어서 한다(늦게 된 그림 넣기). 이번 주 번호를 이미 썼으면 다음 번호"""
+    if books and (today - datetime.date.fromisoformat(books[0]['date'])).days < 4:
+        return books[0]['id']
+    week = lambda d: '{0}w{1:02}'.format(*d.isocalendar())
+    return week(today) if week(today) not in [b['id'] for b in books] else week(today + datetime.timedelta(7))
+
+
 def main():
     global BUILD
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
-    book = args[0] if args else '{0}w{1:02}'.format(*datetime.date.today().isocalendar())
+    push, late = '--push' in sys.argv, None
+    book = args[0] if args else this_week(shelf()['books'], datetime.date.today())
     if not re.fullmatch(r'\d{4}w\d{2}', book):
         sys.exit('작품번호는 2027w01 꼴')
     BUILD = ROOT / 'build' / book
@@ -351,15 +360,23 @@ def main():
     plan, chs, art, prev_id = write_text(book, shelf())
     if '--text' not in sys.argv:
         import draw
-        draw.draw(BUILD, BOOKS / book, plan, art, ask)
+        try:
+            draw.draw(BUILD, BOOKS / book, plan, art, ask)
+        except (Exception, SystemExit) as e:  # 아침 8시까지는 한 시간마다 다시 해 보고, 그래도 안 되면 수묵화로 먼저 낸다
+            if not push or datetime.datetime.now().hour < 8:
+                raise
+            late = e
+            log('그림 없이 먼저 냄:', e)
     publish(book, plan, chs, art, prev_id)
-    if '--push' in sys.argv:
+    if push:
         git = lambda *a: subprocess.run(['git', '-C', str(ROOT), *a], check=True)
-        git('add', 'docs/books')
+        git('add', 'docs/books', 'docs/fonts')
         if subprocess.run(['git', '-C', str(ROOT), 'diff', '--cached', '--quiet']).returncode:
             git('commit', '-qm', f'{book} {plan["title"]}')
         git('push', '-q')
         log('올림')
+    if late:
+        sys.exit('그림은 한 시간 뒤 다시')
 
 
 if __name__ == '__main__':

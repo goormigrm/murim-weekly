@@ -2,7 +2,7 @@
 
 **[소설 읽으러 가기](https://goormigrm.github.io/murim-weekly/)** · [관리자 화면](https://murim-weekly.1117tkdrms.workers.dev/) (몇 사람이 얼마나 읽었는지, 누구나 볼 수 있음)
 
-한 시간에 다 읽는 무협 판타지 소설.
+매주 토요일, 한 시간에 다 읽는 무협 판타지 소설 한 편.
 글은 Claude, 그림은 FLUX.2 klein 4B 가 만듭니다.
 
 이곳은 책을 팔거나 돈을 받지 않습니다.
@@ -20,7 +20,7 @@
 | `tools/fonts.py` | 그 책에 나오는 글자만 담은 작은 글꼴을 만들어 빨리 열리게 함(발행할 때 저절로) |
 | `tools/ink.cjs` | 첫 화면과 표지, 새 그림이 없는 자리의 수묵화를 코드로 그림 |
 | `worker/` | 평, 별점, 후속작 바람, 읽은 양을 받는 서버와 관리자 화면(Cloudflare Workers) |
-| `systemd/` | 연재를 시작한 뒤 쓰는 토요일 새벽 예약 |
+| `systemd/` | 매주 토요일 새벽에 새 편을 쓰고 올리는 예약 |
 
 점검
 - 파이프라인: `python3 tools/check.py`

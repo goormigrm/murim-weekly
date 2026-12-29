@@ -12,6 +12,11 @@ bad = ' '.join(weekly.faults(['가' * 3600] * 9 + ['독고구검 test']))
 assert '독고구검' in bad and 'test' in bad and '10장' in bad, bad
 assert weekly.faults(['가' * 4000] * 10) == []
 assert weekly.sequel_due({'api': '', 'books': []}) is None
+day, book = weekly.datetime.date, lambda id, d: {'id': id, 'date': d}
+assert weekly.this_week([], day(2026, 12, 29)) == '2026w53'
+assert weekly.this_week([book('2026w53', '2026-12-29')], day(2027, 1, 2)) == '2027w01', '같은 53주여도 새 편'
+assert weekly.this_week([book('2027w01', '2027-01-02')], day(2027, 1, 2)) == '2027w01', '같은 날 다시 돌면 그 편'
+assert weekly.this_week([book('2027w01', '2027-01-02')], day(2027, 1, 9)) == '2027w02'
 g = draw.graph('p', 1, 'a')
 assert all(v[0] in g for n in g.values() for v in n['inputs'].values() if isinstance(v, list)), '노드 연결'
 print('파이프라인 점검 통과')
