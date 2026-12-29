@@ -21,6 +21,7 @@
 | `tools/ink.cjs` | 첫 화면과 표지, 새 그림이 없는 자리의 수묵화를 코드로 그림 |
 | `worker/` | 평, 별점, 후속작 바람, 읽은 양을 받는 서버와 관리자 화면(Cloudflare Workers) |
 | `systemd/` | 매주 토요일 새벽에 새 편을 쓰고 올리는 예약 |
+| `tools/token.sh` | 예약이 쓸 Claude 장기 토큰을 받아 이 PC 에만 저장(1년마다) |
 
 점검
 - 파이프라인: `python3 tools/check.py`
