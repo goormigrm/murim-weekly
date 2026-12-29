@@ -1,7 +1,9 @@
 [Unit]
-Description=주간강호: 토요일 새벽
+Description=주간강호: 토요일 새벽(2027-01-02 까지는 날마다)
 
 [Timer]
+OnCalendar=2026-12-30,31 02:20
+OnCalendar=2027-01-01 02:20
 OnCalendar=Sat *-*-* 02:20
 Persistent=true
 

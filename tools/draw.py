@@ -11,7 +11,7 @@ W, H, TRIES, CARDS = 832, 1216, 4, 4
 # 사이트의 한지, 먹, 주홍에 어울리는 한 가지 화풍. 위쪽은 비워 둔다(붓글씨 제목 자리)
 RULES = ('Style: a masterful East Asian ink wash painting on warm cream mulberry paper. Bold black brush strokes with dry-brush edges, layered grey washes, drifting mist and generous empty paper. '
          'Only one strong color in the whole picture, a restrained vermilion red. Stylized storybook illustration, not a photograph, not resembling any real person. '
-         'Chinese Ming dynasty clothing, hair and architecture, never Japanese. Vertical book illustration, one clear focal point in the lower two thirds, the upper third is almost empty pale paper for a title. '
+         'Chinese Ming dynasty clothing, hair and architecture unless the scene says otherwise, never Japanese. Vertical book illustration, one clear focal point in the lower two thirds, the upper third is almost empty pale paper for a title. '
          'No text, no letters, no calligraphy, no seal, no signature, no frame, no border.')
 
 

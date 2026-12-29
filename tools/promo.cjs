@@ -16,7 +16,7 @@ mkdirSync(out, { recursive: true })
   async function shot([width, height], url, act, scale = 2) {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, hasTouch: width < 900, isMobile: width < 900 })
     const p = await ctx.newPage()
-    await p.goto(SITE + url); await p.waitForFunction(() => document.getElementById('count')?.textContent || document.querySelector('.now')); await p.waitForTimeout(700); await calm(p)
+    await p.goto(SITE + url); await p.waitForFunction(() => document.getElementById('of')?.textContent || document.querySelector('.now')); await p.waitForTimeout(700); await calm(p)
     await act?.(p); await calm(p); await p.waitForTimeout(500)
     const png = await p.screenshot(); await ctx.close()
     return 'data:image/png;base64,' + png.toString('base64')
@@ -56,8 +56,8 @@ mkdirSync(out, { recursive: true })
 
   // 이어 읽기는 첫 화면에 정말로 뜨는 단추를 찍는다: 넷째 장까지 넘긴 뒤 책장으로
   const again = async (p) => { await chapter(4, 2)(p); await p.click('.bar a'); await p.waitForSelector('.now .go'); await p.locator('.now .go').evaluate((e) => scrollTo(0, e.getBoundingClientRect().bottom + scrollY - innerHeight + 60)) }
-  const big = async (p) => { await chapter(1, 1)(p); await p.click('[popovertarget=look]'); for (let i = 0; i < 6; i++) await p.click('#bigger') }
-  const night = async (p) => { await p.click('[popovertarget=look]'); await p.click('text=밤'); await p.keyboard.press('Escape'); await chapter(1, 1)(p) }
+  const big = async (p) => { await chapter(1, 1)(p); await p.click('[popovertarget=look]'); await p.check('[name=size][value="27"]') }
+  const night = async (p) => { await p.click('[popovertarget=look]'); await p.check('#night'); await p.keyboard.press('Escape'); await chapter(1, 1)(p) }
   const phones = [[again, '읽던 곳부터 이어 읽기'], [(p) => p.click('[popovertarget=toc]'), '목차에서 골라 읽기'], [big, '글자 크게'], [night, '밤에는 어둡게']]
   const four = []
   for (const [i, [act, cap]] of phones.entries()) four.push([await shot(PHONE, book, act), 'phone', 120 + i * 440, 246, 360, cap])

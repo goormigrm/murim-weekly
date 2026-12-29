@@ -14,6 +14,7 @@ export function readerId() {
 }
 
 export const shelf = await early.shelf // html 머리에서 미리 부른다
+if (shelf.api && location.hostname === 'localhost') shelf.api = 'http://localhost:8798' // 이 PC 의 시험이 실제 서버에 평을 남기지 않게
 
 /** 평과 후속작 서버. 주소가 없으면 null 을 돌려준다. */
 export async function call(path, body) {

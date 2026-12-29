@@ -2,7 +2,7 @@
 
 **[소설 읽으러 가기](https://goormigrm.github.io/murim-weekly/)** · [관리자 화면](https://murim-weekly.1117tkdrms.workers.dev/) (몇 사람이 얼마나 읽었는지, 누구나 볼 수 있음)
 
-매주 토요일, 한 시간에 다 읽는 무협 판타지 소설 한 편.
+매주 토요일, 한 시간에 다 읽는 무협 판타지 소설 한 편. (오픈 기념으로 2027년 1월 2일까지는 날마다 한 편)
 글은 Claude, 그림은 FLUX.2 klein 4B 가 만듭니다.
 
 이곳은 책을 팔거나 돈을 받지 않습니다.

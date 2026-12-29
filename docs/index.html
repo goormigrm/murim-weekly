@@ -23,8 +23,10 @@
 <img class="scene" src="ink/hero.webp" srcset="ink/hero-1000.webp 1000w, ink/hero.webp 1800w" sizes="(max-width: 700px) 300px, 77vw" alt="" width="1800" height="1012" fetchpriority="high">
 <header>
   <h1>주간강호</h1>
-  <p><img src="icon.svg" alt="" width="40" height="46">매주 토요일,<br>한 시간 무협 한 편</p>
+  <p><img src="icon.svg" alt="" width="40" height="46"><span><span id="when">매주 토요일,</span><br>한 시간 무협 한 편</span></p>
 </header>
+<!-- 오픈 이벤트. 1월 3일부터는 저절로 '매주 토요일' 로 돌아간다 -->
+<script>if (Date.now() < Date.parse('2027-01-03T00:00+09:00')) document.getElementById('when').textContent = '1월 2일까지 날마다,'</script>
 <main id="shelf"><p class="note">책을 꺼내는 중입니다.</p></main>
 <div id="all" class="sheet" popover></div>
 <footer class="foot">

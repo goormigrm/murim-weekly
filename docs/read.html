@@ -29,20 +29,21 @@ if (/^\d{4}w\d{2}$/.test(id)) {
 <header class="bar">
   <a href="./" aria-label="책장으로">책장</a>
   <span id="where" aria-live="off"></span>
-  <button popovertarget="look">글자</button>
+  <button popovertarget="look">보기</button>
   <button popovertarget="toc">목차</button>
   <button id="say">평점</button>
 </header>
 
 <div id="look" popover class="sheet">
-  <div class="row"><span>크기</span>
-    <button id="smaller" aria-label="글자 작게">가</button>
-    <button id="bigger" aria-label="글자 크게">가</button>
+  <div class="row"><span>글자 크기</span>
+    <div class="sizes" role="radiogroup" aria-label="글자 크기">
+      <label><input type="radio" name="size" value="15" aria-label="작게">가</label>
+      <label><input type="radio" name="size" value="18" aria-label="보통">가</label>
+      <label><input type="radio" name="size" value="22" aria-label="크게">가</label>
+      <label><input type="radio" name="size" value="27" aria-label="아주 크게">가</label>
+    </div>
   </div>
-  <div class="row" role="radiogroup" aria-label="바탕"><span>바탕</span>
-    <label><input type="radio" name="theme" value="hanji">한지</label>
-    <label><input type="radio" name="theme" value="night">밤</label>
-  </div>
+  <label class="row"><span>어두운 바탕</span><input type="checkbox" role="switch" id="night"></label>
 </div>
 <nav id="toc" popover class="sheet" aria-label="목차"><ol></ol></nav>
 
@@ -54,7 +55,10 @@ if (/^\d{4}w\d{2}$/.test(id)) {
   </main>
   <button class="turn" id="next" aria-label="다음 쪽">›</button>
 </div>
-<footer class="progress"><i id="fill"></i><span id="count"></span></footer>
+<footer class="progress">
+  <div class="track"><input type="range" id="slide" min="1" value="1" aria-label="쪽 옮기기"><output id="tip" hidden></output></div>
+  <form id="jump"><input id="num" inputmode="numeric" enterkeyhint="go" autocomplete="off" maxlength="4" placeholder="쪽" aria-label="갈 쪽 번호"> / <span id="of"></span></form>
+</footer>
 <script type="module" src="reader.js"></script>
 </body>
 </html>

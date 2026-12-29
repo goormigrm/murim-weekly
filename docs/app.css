@@ -120,14 +120,22 @@ html[data-theme=night] .plate.ink { background: #d9ccb4 var(--paper) }
 .bar { display: flex; align-items: center; gap: 4px; padding: env(safe-area-inset-top) 10px 0; min-height: 48px; font-size: .9rem; color: var(--soft) }
 .bar a, .bar button { background: none; border: 0; color: inherit; text-decoration: none; padding: 12px 10px; min-width: 44px; text-align: center }
 .bar a:hover, .bar button:hover { color: var(--ink) }
+.bar .back, .bar .back:hover { padding: 6px 12px; border-radius: 6px; background: var(--accent); color: var(--bg); font-weight: 650 }
 .bar #where { flex: 1; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .sheet { inset: calc(env(safe-area-inset-top) + 50px) 12px auto auto; margin: 0; padding: 14px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) var(--paper); color: var(--ink); box-shadow: 0 16px 40px -12px rgb(0 0 0 / .35); max-height: 75vh; overflow: auto }
 .sheet .row { display: flex; align-items: center; gap: 12px; min-height: 48px }
-.sheet .row > span { color: var(--soft); font-size: .88rem; width: 2.6em }
-#look button { width: 56px; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: none; font-family: var(--book-face) }
-#smaller { font-size: .9rem } #bigger { font-size: 1.4rem }
-#look label { display: flex; align-items: center; gap: 5px; min-height: 44px; cursor: pointer }
-#look input { accent-color: var(--accent); width: 18px; height: 18px }
+.sheet .row > span { flex: 1; font-size: .92rem; white-space: nowrap }
+.sheet label { cursor: pointer }
+.sizes { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden }
+.sizes label { position: relative; display: grid; place-items: center; width: 46px; height: 44px; font-family: var(--book-face); font-size: .85rem }
+.sizes label + label { border-left: 1px solid var(--line) }
+.sizes label:nth-child(2) { font-size: 1.05rem } .sizes label:nth-child(3) { font-size: 1.3rem } .sizes label:nth-child(4) { font-size: 1.6rem }
+.sizes input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer }
+.sizes label:has(:checked) { background: var(--accent); color: var(--bg) }
+.sizes label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -5px; outline-color: currentColor }
+[role=switch] { appearance: none; flex: none; width: 50px; height: 30px; margin: 0; border-radius: 15px; background: var(--line); cursor: pointer; transition: background .15s }
+[role=switch]::before { content: ''; display: block; width: 24px; height: 24px; margin: 3px; border-radius: 50%; background: var(--cream); box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: translate .15s }
+[role=switch]:checked { background: var(--accent) } [role=switch]:checked::before { translate: 20px }
 #toc ol { margin: 0; padding: 0 0 0 1.6em }
 #toc li::marker { color: var(--soft) }
 #toc button { background: none; border: 0; padding: 10px 6px; text-align: left; min-height: 44px }
@@ -152,8 +160,17 @@ html[data-theme=night] .plate.ink { background: #d9ccb4 var(--paper) }
 .front .book { width: min(94cqw, 64cqh) }
 #flow .plate + p { text-indent: 0 }
 #flow .plate + p::first-letter { font: 400 3.1em/0 var(--brush); color: var(--accent) }
-.progress { position: relative; min-height: 30px; padding: 6px 0 calc(env(safe-area-inset-bottom) + 6px); text-align: center; font-size: .78rem; color: var(--soft); font-variant-numeric: tabular-nums; border-top: 1px solid var(--line) }
-#fill { position: absolute; left: 0; top: -1px; height: 2px; background: var(--accent) }
+.progress { display: flex; align-items: center; gap: 14px; width: 100%; max-width: 1240px; margin: auto; padding: 0 16px env(safe-area-inset-bottom); font-size: .88rem; color: var(--soft); font-variant-numeric: tabular-nums }
+.track { position: relative; flex: 1; height: 44px }
+/* 줄은 가늘어도 누르는 높이는 44px */
+#slide { appearance: none; display: block; width: 100%; height: 100%; margin: 0; background: none; cursor: pointer; touch-action: none }
+#slide::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) calc(var(--at, 0) * 100%), var(--line) 0) }
+#slide::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) calc(var(--at, 0) * 100%), var(--line) 0) }
+#slide::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--accent) }
+#slide::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent) }
+#tip { position: absolute; bottom: 38px; left: calc(var(--at) * 100%); translate: calc(var(--at) * -100%); padding: 6px 12px; border-radius: 8px; background: var(--ink); color: var(--bg); white-space: nowrap; pointer-events: none }
+#jump { white-space: nowrap }
+#num { width: 3.1em; height: 32px; padding: 0 4px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--ink); font-size: 1rem; text-align: center } /* 16px 아래면 아이폰이 화면을 키운다 */
 
 @media (min-width: 1000px) and (hover: hover) {
   .stage { grid-template-columns: 1fr minmax(0, 1240px) 1fr }
@@ -169,7 +186,6 @@ html[data-theme=night] .plate.ink { background: #d9ccb4 var(--paper) }
 .end > img { width: clamp(120px, 20vw, 190px); height: auto; display: block; margin: 0 auto 0 0; border-bottom: 1px solid var(--line) }
 .end h2 { font: 400 3.4rem/.95 var(--brush); margin: 20px 0 18px }
 .end h3 { font: 700 1.1rem var(--book-face); margin: 34px 0 8px; border-top: 1px solid var(--line); padding-top: 22px }
-.back { background: none; border: 0; color: var(--accent); padding: 10px 0; margin: -8px 0 14px; text-decoration: underline; text-underline-offset: 4px }
 .review { display: grid; gap: 14px; margin-bottom: 16px }
 .review label { display: grid; gap: 6px; color: var(--soft); font-size: .9rem }
 .review textarea, .review input[name=nick] { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; background: color-mix(in oklab, var(--bg), white 25%); color: var(--ink); font-size: 1rem; resize: vertical }

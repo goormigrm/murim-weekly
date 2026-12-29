@@ -89,6 +89,8 @@ function mark(n) {
   }
 }
 
+const titleAt = (n) => (chapters.findLast((c) => c.from <= n) ?? book).title
+const slide = $('slide'), num = $('num'), tip = $('tip')
 /** 넘기기가 멈춘 자리에서: 자리 저장, 아래 막대 */
 function settle() {
   if (moving) return
@@ -98,9 +100,13 @@ function settle() {
   store.set('pos:' + id, pos)
   touched = Date.now()
   if (!atEnd && !seen.has(page)) { seen.add(page); turned++ } // 멈춰서 본 서로 다른 쪽만 센다
-  $('where').textContent = atEnd ? book.title : (chapters.findLast((c) => c.from <= page) ?? book).title
-  $('count').textContent = atEnd ? '평점' : `${page + 1} / ${pages}`
-  $('fill').style.width = (Math.min(page, pages) / pages) * 100 + '%'
+  $('where').textContent = atEnd ? '평점' : titleAt(page)
+  $('say').textContent = atEnd ? '읽던 곳' : '평점'
+  $('say').classList.toggle('back', atEnd)
+  $('of').textContent = slide.max = pages
+  if (document.activeElement !== num) num.value = atEnd ? '' : page + 1
+  slide.value = page + 1
+  slide.style.setProperty('--at', Math.min(page / (pages - 1), 1))
   $('prev').disabled = page === 0
   $('next').disabled = atEnd
   if (atEnd && shown !== pos.done) { shown = pos.done; ending() }
@@ -136,15 +142,38 @@ view.addEventListener('wheel', (e) => { // 바퀴 한 칸에 한 쪽. 판을 쓸
   rolled = e.timeStamp
 }, { passive: true })
 addEventListener('keydown', (e) => {
-  if (e.target.matches('input, textarea, button, a') && !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target.matches('input, textarea')) return
+  if (e.target.matches('input, textarea') || e.key === ' ' && e.target.matches('button, a')) return
   const to = { ArrowRight: goal + 1, PageDown: goal + 1, ' ': goal + 1, ArrowLeft: goal - 1, PageUp: goal - 1, Home: 0, End: pages - 1 }[e.key]
   if (to === undefined) return
   e.preventDefault()
   go(to)
 })
 
-// ---------- 평, 목차, 글자, 바탕 ----------
-$('say').onclick = () => go(pages, true)
+// ---------- 아래 막대: 누르거나 끌면 그 쪽으로, 숫자를 적어도 그 쪽으로 ----------
+slide.oninput = () => { // 끄는 동안에는 어디쯤인지만 보여 주고, 손을 떼면 간다
+  const n = slide.value - 1, at = n / (pages - 1)
+  slide.style.setProperty('--at', at)
+  num.value = slide.value
+  tip.textContent = `${titleAt(n)} · ${slide.value}쪽`
+  tip.style.setProperty('--at', at)
+  tip.hidden = false
+}
+slide.onchange = () => {
+  tip.hidden = true
+  go(slide.value - 1, true)
+  settle()
+  if (!slide.matches(':focus-visible')) view.focus({ preventScroll: true }) // 누른 뒤에도 글쇠로 넘길 수 있게
+}
+num.onfocus = () => num.select()
+num.onchange = () => {
+  const n = parseInt(num.value, 10)
+  if (n) go(Math.min(Math.max(n, 1), pages) - 1, true)
+  num.value = goal < pages ? goal + 1 : ''
+}
+$('jump').onsubmit = (e) => { e.preventDefault(); num.blur(); view.focus({ preventScroll: true }) }
+
+// ---------- 평, 목차, 보기(글자 크기, 어두운 바탕) ----------
+$('say').onclick = () => go(!atEnd ? pages : pos.pages === pages ? pos.page : pageOf(paras[pos.p]), true) // 평점 쪽에서 다시 누르면 읽던 곳
 $('toc').firstElementChild.append(...chapters.map((c) => el('li', {}, el('button', { onclick() { $('toc').hidePopover(); go(c.from, true) } }, c.title))))
 const look = store.get('look', { size: 18, theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'hanji' })
 function dress() {
@@ -152,13 +181,13 @@ function dress() {
   flow.style.fontSize = look.size + 'px'
   store.set('look', look)
 }
-const resize = (d) => () => { look.size = Math.min(28, Math.max(14, look.size + d)); dress(); layout() }
-$('smaller').onclick = resize(-1)
-$('bigger').onclick = resize(1)
-for (const r of document.getElementsByName('theme')) {
-  r.checked = r.value === look.theme
-  r.onchange = () => { look.theme = r.value; dress() }
-}
+const sizes = [...document.getElementsByName('size')]
+const near = sizes.reduce((a, b) => (Math.abs(b.value - look.size) < Math.abs(a.value - look.size) ? b : a)) // 예전에 한 칸씩 고른 크기는 가까운 것으로
+near.checked = true
+look.size = Number(near.value)
+for (const r of sizes) r.onchange = () => { look.size = Number(r.value); dress(); layout() }
+$('night').checked = look.theme === 'night'
+$('night').onchange = (e) => { look.theme = e.target.checked ? 'night' : 'hanji'; dress() }
 
 dress()
 layout()
@@ -168,10 +197,9 @@ document.fonts.addEventListener('loadingdone', layout) // 글꼴이 늦게 오�
 view.focus({ preventScroll: true })
 call('/open', { book: id, reader: readerId() }).catch(() => {})
 
-// ---------- 평, 별점, 후속작 (책 끝에 있고, 위의 '평점' 으로 언제든 온다) ----------
+// ---------- 평, 별점, 후속작 (책 끝에 있고, 위의 '평점' 으로 언제든 오고 '읽던 곳' 으로 돌아간다) ----------
 async function ending() {
-  const box = el('div.end', {}, el('h2', {}, pos.done ? '끝까지 읽으셨습니다' : '이 이야기, 어떠셨습니까'),
-    pos.done ? null : el('button.back', { onclick: () => go(pos.pages === pages ? pos.page : pageOf(paras[pos.p]), true) }, '읽던 곳으로 돌아가기'))
+  const box = el('div.end', {}, el('h2', {}, pos.done ? '끝까지 읽으셨습니다' : '이 이야기, 어떠셨습니까'))
   after.replaceChildren(box)
   box.prepend(el('img', { src: 'ink/face.webp', alt: '국수 그릇을 든 철면수심', width: 750, height: 750 }))
   if (entry.sequel) box.append(el('a.go', { href: `read.html?b=${entry.sequel}` }, '후속작 읽기'))

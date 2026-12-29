@@ -13,7 +13,7 @@ const SITE = process.env.SITE ?? 'http://localhost:8080/', id = process.argv[2]
     cdp.on('Network.loadingFinished', (e) => { bytes += e.encodedDataLength }); p.on('request', (r) => got.push(r.url()))
     const t = Date.now(), since = () => ((Date.now() - t) / 1000).toFixed(1) + '초'
     await p.goto(SITE + u, { waitUntil: 'commit' })
-    await p.waitForFunction(() => document.querySelector('.now') || document.getElementById('count')?.textContent); const text = since()
+    await p.waitForFunction(() => document.querySelector('.now') || document.getElementById('of')?.textContent); const text = since()
     await p.waitForFunction(() => { const i = document.querySelector('.book img'); return i?.complete && i.naturalWidth }); const cover = since()
     await p.waitForFunction(() => document.fonts.status === 'loaded'); await p.waitForLoadState('networkidle'); const all = String(((Date.now() - t) / 1000 - 0.5).toFixed(1)) + '초'
     const font = got.filter((x) => /woff2/.test(x)), by = (re) => font.filter((x) => re.test(x)).length

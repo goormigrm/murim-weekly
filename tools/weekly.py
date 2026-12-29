@@ -3,12 +3,13 @@
 
   weekly.py [작품번호]            끝까지 (번호를 안 주면 이번 주, 예: 2027w01)
   weekly.py [작품번호] --text     그림은 안 그리고 글만 (사이트에는 수묵화로 나온다)
-  weekly.py [작품번호] --push     발행까지 하고 GitHub 에 올림 (타이머가 쓰는 것)
+  weekly.py [작품번호] --ready    글과 그림까지 만들어 build/ 에 두고 사이트에는 안 놓음 (미리 써 두기)
+  weekly.py [작품번호] --push     발행까지 하고 GitHub 에 올림 (타이머가 쓰는 것. 미리 써 둔 편이면 올리기만 한다)
 
 단계마다 build/<번호>/ 에 저장하고, 다시 돌리면 끝난 단계는 건너뛴다. 어떤 단계를 다시 하려면 그 파일을 지운다.
 글을 쓰는 Claude 는 도구를 모두 끄고 부른다(글만 돌려받음). 표준 라이브러리만 쓴다.
 """
-import datetime, json, os, random, re, subprocess, sys, urllib.request
+import datetime, fcntl, json, os, random, re, shutil, subprocess, sys, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -81,7 +82,7 @@ def arr(items, **kw):
 
 S, I = {'type': 'string'}, {'type': 'integer'}
 
-CONCEPT = obj(title=S, hook=S, premise=S, hero=S, secret=S, twist=S, martial_answer=S, fantasy_rule=S, theme=S, why_new=S)
+CONCEPT = obj(title=S, one_line=S, hook=S, premise=S, hero=S, secret=S, twist=S, martial_answer=S, fantasy_rule=S, theme=S, why_new=S)
 CONCEPTS = obj(concepts=arr(CONCEPT, minItems=3))
 CHOICE = obj(pick=I, reason=S, demands=arr(S))
 PLAN = obj(
@@ -92,7 +93,7 @@ PLAN = obj(
     chapters=arr(obj(n=I, title=S, purpose=S, beats=arr(S), ending=S), minItems=CHAPTERS, maxItems=CHAPTERS),
     peril=arr(S, minItems=CHAPTERS, maxItems=CHAPTERS), next_door=S, ending=S)
 REVIEW = obj(
-    scores=obj(hook=I, clear=I, peril=I, logic=I, people=I, fights=I, prose=I, ending=I, next=I, worth_an_hour=I),
+    scores=obj(hook=I, murim=I, clear=I, peril=I, logic=I, people=I, fights=I, prose=I, ending=I, next=I, worth_an_hour=I),
     guessed_twist_in_chapter=I, best_moment=S,
     problems=arr(obj(ch=I, severity=I, quote=S, issue=S, fix=S)),
     rewrite=arr(obj(ch=I, instruction=S)))
@@ -177,14 +178,14 @@ def write_text(book, idx):
 씨앗은 그대로 쓰지 말고 섞거나 뒤집어라. 여덟 개 가운데 적어도 넷은 씨앗과 상관없는 새 발상이어야 한다.'''
         return ask(f'''이번 주에 낼 무협 판타지 한 편의 기획을 여덟 개 내라. 서로 소재, 사건, 반전의 틀, 온도(서늘함, 익살, 애틋함, 숨 가쁨)가 모두 달라야 한다.
 {start}
-hook 은 서점에서 책을 집게 만드는 한 문장. twist 는 이미 본 것의 뜻이 바뀌는 반전. martial_answer 는 마지막 대결의 이치가 주제와 어떻게 같은 것인지. why_new 는 비슷한 기존 무협과 무엇이 다른지.
+one_line 은 "누가, 무슨 힘 하나로, 누구를 지키려고, 누구와 싸우는가"를 한 줄로(자료집 9번). 이 줄에 규칙이나 물건 설명이 끼어야 하면 그 기획은 버린다. 여덟 개 모두 영물, 비경, 무공처럼 무협 판타지다운 것이 한가운데 있어야 하고, 음식, 노름, 재판, 장사 같은 소품이 줄거리를 떠맡으면 안 된다. hook 은 서점에서 책을 집게 만드는 한 문장. twist 는 이미 본 것의 뜻이 바뀌는 반전. martial_answer 는 마지막 대결의 이치가 주제와 어떻게 같은 것인지. why_new 는 비슷한 기존 무협과 무엇이 다른지.
 이미 낸 작품(겹치면 안 됨):
 {done}{prev}''', lore, CONCEPTS)
 
     cs = step('10_concepts.json', concepts)['concepts']
     listing = '\n\n'.join(f'[{i}]\n' + '\n'.join(f'{k}: {v}' for k, v in c.items()) for i, c in enumerate(cs))
     choice = step('11_choice.json', lambda: ask(f'''기획 {len(cs)}개 가운데 이번 주에 낼 단 하나를 골라라. 독자가 한 시간 동안 놓지 못할 것, 다음 날 남에게 이야기해 줄 것이 기준이다.
-"어디서 본 듯하다"면 떨어뜨려라. 무협을 좋아하는 사람의 기대를 채우면서 배신하는 것을 골라라. 한 시간 분량에 담기지 않을 만큼 큰 이야기도 떨어뜨려라.
+"어디서 본 듯하다"면 떨어뜨려라. 무협을 좋아하는 사람의 기대를 채우면서 배신하는 것을 골라라. 한 시간 분량에 담기지 않을 만큼 큰 이야기도 떨어뜨려라. one_line 만 읽고 무협을 처음 보는 사람도 알아듣지 못하면, 큰 싸움이 네 번 그려지지 않으면, 물건 하나나 말장난 하나에 기댄 이야기면 떨어뜨려라.
 {brief}
 pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어야 할 것 다섯 개 이상(논리의 구멍, 뻔한 부분, 약한 인물).
 {listing}''', editor, CHOICE))
@@ -197,8 +198,8 @@ pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어�
 
 지킬 것
 - 인물은 다섯에서 일곱, 첫째가 주인공. voice 에는 그 사람만의 말버릇, 낱말, 하지 않는 말을 적는다.
-- clues 는 여섯 개 이상. 큰 반전에는 단서가 셋 이상. meaning_before 는 처음 볼 때의 뜻, meaning_after 는 나중에 바뀐 뜻.
-- chapters 의 beats 는 장마다 다섯에서 일곱. 누가 무엇을 하고 무엇이 달라지는지. 장 제목은 답을 흘리지 않는 구체적인 사물이나 말.
+- clues 는 셋에서 다섯. 큰 비밀은 하나이고 단서는 모두 그 하나를 가리킨다. meaning_before 는 처음 볼 때의 뜻, meaning_after 는 나중에 바뀐 뜻.
+- chapters 의 beats 는 장마다 넷에서 여섯. 누가 무엇을 하고 무엇이 달라지는지. 장 제목은 답을 흘리지 않는 구체적인 사물이나 말.
 - blurb 는 첫 화면에 표지와 나란히 놓이는 글(짧은 문장 네 개, 모두 130자 안팎, 누가 무엇을 잃게 생겼는지로 시작해 물음으로 끝남, 반전을 흘리지 않음). logline 은 한 문장(60자 안팎, 반전을 흘리지 않음). tags 는 세 개.
 - accent 는 이 작품의 색(#rrggbb, 흰 글자를 올려도 읽히는 어두운 색).
 - art_style_en 은 이 작품만의 분위기를 영어 한 문장으로(날씨, 때, 보조색 하나). 먹과 주홍의 수묵화라는 바탕 화풍은 정해져 있으니 쓰지 않는다. look_en 은 인물의 나이, 머리, 옷 색, 지닌 물건을 영어 한 문장으로(모든 그림에 똑같이 넣을 문구).
@@ -206,7 +207,7 @@ pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어�
 - peril 은 장마다 한 줄씩 열 줄: 그 장이 끝났을 때 무엇을 잃었고 위험이 어디까지 커졌는지. 앞 장과 같은 크기면 안 된다. chapters 의 ending 은 그 장의 마지막 세 줄에서 벌어지는 일(자료집 8번 "장 끝").
 - next_door 는 마지막 장면에서 열리는 더 큰 물음, 그것을 앞에서 심은 장 둘 이상, 마지막 한 줄.''', lore, PLAN))
     plan = step('21_plan.json', lambda: ask(f'''아래는 네가 짠 설계다. 독자의 눈으로 흠을 찾아 고친 최종 설계를 내라.
-따질 것: 인물이 줄거리 때문에 멍청해지는 곳, 우연으로 풀리는 곳, 독자가 3장 전에 반전을 맞힐 곳, 악역의 까닭이 약한 곳, 대결이 이치 없이 힘으로 끝나는 곳, 시간과 거리와 돈과 부상이 어긋나는 곳, 두 장이 같은 일을 하는 곳, 주인공이 고르지 않고 끌려가는 곳. 위험이 커지지 않고 머무는 장, 적이 약하거나 멍청한 곳, 싸움이 네 번보다 적거나 서로 닮은 곳, 답을 다 주고 끝나는 장, 마지막 장면을 읽고도 다음 편이 궁금하지 않은 까닭. 한 번 읽어서 따라올 수 없게 얽힌 곳(자료집 8번 "얽히되 길을 잃지 않게"의 수를 넘긴 것은 줄이거나 합친다).
+따질 것: 인물이 줄거리 때문에 멍청해지는 곳, 우연으로 풀리는 곳, 독자가 3장 전에 반전을 맞힐 곳, 악역의 까닭이 약한 곳, 대결이 이치 없이 힘으로 끝나는 곳, 시간과 거리와 돈과 부상이 어긋나는 곳, 두 장이 같은 일을 하는 곳, 주인공이 고르지 않고 끌려가는 곳. 위험이 커지지 않고 머무는 장, 적이 약하거나 멍청한 곳, 싸움이 네 번보다 적거나 서로 닮은 곳, 답을 다 주고 끝나는 장, 마지막 장면을 읽고도 다음 편이 궁금하지 않은 까닭. 한 번 읽어서 따라올 수 없게 얽힌 곳(자료집 8번 "얽히되 길을 잃지 않게"의 수를 넘긴 것은 줄이거나 합친다). 소품이나 농담 하나가 세 장 넘게 줄거리를 끌고 가는 곳. 고칠 때는 새 설정을 보태지 말고 있는 것을 빼거나 합쳐서 푼다.
 고친 설계 전체를 같은 형식으로 낸다.
 {json.dumps(draft, ensure_ascii=False)}''', lore, PLAN))
 
@@ -229,17 +230,21 @@ pick 은 번호, demands 는 이 기획이 걸작이 되려면 반드시 풀어�
 
     chs = [step(f'30_ch{i + 1:02}.txt', lambda i=i: write(i)) for i in range(CHAPTERS)]
 
+    best = 0
     for r in (1, 2, 3):
         rv = step(f'4{r}_review.json', lambda: ask(f'''아래 무협 소설을 처음부터 끝까지 읽어라. 너는 무협을 수백 권 읽은 까다로운 독자이자 편집장이다. 설계도는 보지 못했다.
-점수는 1~10. 7은 "읽을 만하다", 9는 "남에게 권한다". 후하게 주지 마라. clear 는 되짚지 않고 한 번 읽어서 누가 무엇을 왜 하는지 다 따라올 수 있는지, peril 은 위험과 시련이 장마다 커져 손에 땀이 나는지, next 는 다 읽고 다음 편을 당장 보고 싶은지다.
-problems: 길을 잃은 곳(누구인지, 왜인지, 규칙이 무엇인지 되짚어야 했던 곳), 앞뒤가 안 맞는 곳(시간, 거리, 부상, 물건의 위치, 누가 무엇을 아는지), 지루한 곳, 억지, 설명이 넘치는 곳, 모두 같은 목소리로 말하는 곳, 어순이 어색하거나 번역투인 문장, 무협지의 말맛이 나지 않는 대사, 기계가 쓴 티가 나는 문장 버릇. severity 3은 독자가 책을 덮을 흠, 2는 거슬림, 1은 다듬기. quote 는 본문 그대로.
-rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇을 바꿀지 구체적으로 지시하라. hook, clear, peril, fights, ending, next 가운데 8 아래인 것이 있으면 그 점수를 끌어내린 장을 반드시 적어라. 모두 8 이상이면 비워도 된다.
+점수는 1~10. 7은 "읽을 만하다", 9는 "남에게 권한다". 후하게 주지 마라. murim 은 무협 판타지를 읽으러 온 사람이 바라던 것(영물, 무공, 강호, 의리, 큰 싸움)이 한가운데 있는지다. 음식이나 물건 하나, 같은 농담이 이야기를 차지하면 5 아래다. clear 는 되짚지 않고 한 번 읽어서 누가 무엇을 왜 하는지 다 따라올 수 있는지, peril 은 위험과 시련이 장마다 커져 손에 땀이 나는지, next 는 다 읽고 다음 편을 당장 보고 싶은지다.
+problems: 같은 소재나 농담이 되풀이돼 물리는 곳, 길을 잃은 곳(누구인지, 왜인지, 규칙이 무엇인지 되짚어야 했던 곳), 앞뒤가 안 맞는 곳(시간, 거리, 부상, 물건의 위치, 누가 무엇을 아는지), 지루한 곳, 억지, 설명이 넘치는 곳, 모두 같은 목소리로 말하는 곳, 어순이 어색하거나 번역투인 문장, 무협지의 말맛이 나지 않는 대사, 기계가 쓴 티가 나는 문장 버릇. severity 3은 독자가 책을 덮을 흠, 2는 거슬림, 1은 다듬기. quote 는 본문 그대로.
+rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇을 바꿀지 구체적으로 지시하라. hook, murim, clear, peril, fights, ending, next 가운데 8 아래인 것이 있으면 그 점수를 끌어내린 장을 반드시 적어라. 모두 8 이상이면 비워도 된다.
 
 {full(chs, plan)}''', editor + '\n\n' + style, REVIEW))
         log(f'비평 {r}회', rv['scores'], '다시 쓸 장', [x['ch'] for x in rv['rewrite']])
-        if min(rv['scores'].values()) >= (9 if r == 1 else 8) and not rv['rewrite']:
+        if sum(rv['scores'].values()) > best:  # 고칠수록 나빠지기도 한다. 점수가 가장 높았던 원고로 낸다
+            best, keep = sum(rv['scores'].values()), chs
+        if r == 3 or min(rv['scores'].values()) >= (9 if r == 1 else 8) and not rv['rewrite']:
             break
         chs = step(f'4{r}_text.json', lambda: revise(chs, rv, plan, lore, r))
+    chs = keep
 
     def polish():
         out, n, total = list(chs), 0, 0
@@ -312,6 +317,8 @@ def revise(chs, rv, plan, lore, r):
 def publish(book, plan, chs, art, prev_id):
     d = BOOKS / book
     d.mkdir(parents=True, exist_ok=True)
+    for f in (BUILD / 'webp').glob('*.webp'):
+        shutil.copy(f, d)
     has = lambda n: (d / n).exists()
     n = sum(map(len, chs))
     meta = {'id': book, 'title': plan['title'], 'logline': plan['logline'], 'blurb': plan['blurb'], 'tags': plan['tags'][:3], 'accent': plan['accent'],
@@ -342,8 +349,14 @@ def publish(book, plan, chs, art, prev_id):
     log('발행 준비', book, meta['title'], f'{n}자 {meta["minutes"]}분, 그림', sum(1 for c in chapters if c['image']) + meta['cover'])
 
 
+# 오픈 이벤트(2026-12-30 ~ 2027-01-02)는 날마다 한 편. 2026년은 53주까지라 54부터는 겹치지 않는다
+EVENT = {'2026-12-30': '2026w54', '2026-12-31': '2026w55', '2027-01-01': '2026w56', '2027-01-02': '2026w57'}
+
+
 def this_week(books, today):
-    """이번에 낼 작품번호. 나온 지 나흘이 안 된 편이 있으면 그 편을 이어서 한다(늦게 된 그림 넣기). 이번 주 번호를 이미 썼으면 다음 번호"""
+    """이번에 낼 작품번호. 이벤트 날이면 그날 것. 나온 지 나흘이 안 된 편이 있으면 그 편을 이어서 한다(늦게 된 그림 넣기). 이번 주 번호를 이미 썼으면 다음 번호"""
+    if today.isoformat() in EVENT:
+        return EVENT[today.isoformat()]
     if books and (today - datetime.date.fromisoformat(books[0]['date'])).days < 4:
         return books[0]['id']
     week = lambda d: '{0}w{1:02}'.format(*d.isocalendar())
@@ -359,20 +372,24 @@ def main():
         sys.exit('작품번호는 2027w01 꼴')
     BUILD = ROOT / 'build' / book
     BUILD.mkdir(parents=True, exist_ok=True)
+    lock = open(BUILD / 'lock', 'w')  # 미리 쓰는 중에 타이머가 깨어나면 끝날 때까지 기다렸다가 이어 간다
+    fcntl.flock(lock, fcntl.LOCK_EX)
     plan, chs, art, prev_id = write_text(book, shelf())
     if '--text' not in sys.argv:
         import draw
         try:
-            draw.draw(BUILD, BOOKS / book, plan, art, ask)
+            draw.draw(BUILD, BUILD / 'webp', plan, art, ask)
         except (Exception, SystemExit) as e:  # 아침 8시까지는 한 시간마다 다시 해 보고, 그래도 안 되면 수묵화로 먼저 낸다
             if not push or datetime.datetime.now().hour < 8:
                 raise
             late = e
             log('그림 없이 먼저 냄:', e)
+    if '--ready' in sys.argv:
+        return log('준비 끝', book, plan['title'])
     publish(book, plan, chs, art, prev_id)
     if push:
         git = lambda *a: subprocess.run(['git', '-C', str(ROOT), *a], check=True)
-        git('add', 'docs/books', 'docs/fonts')
+        git('add', f'docs/books/{book}', 'docs/books/index.json', 'docs/fonts')
         if subprocess.run(['git', '-C', str(ROOT), 'diff', '--cached', '--quiet']).returncode:
             git('commit', '-qm', f'{book} {plan["title"]}')
         git('push', '-q')
