@@ -47,17 +47,14 @@ export function el(tag, props = {}, ...kids) {
 
 export const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n)
 
-/** 붓그림 표지를 그대로 쓰는 책. 이 줄을 지우면 새로 그린 cover.webp 가 표지가 된다 */
-const INK_COVER = { '2026w53': 'cheolmyeon' }
 /** 새로 그린 그림이 없는 자리에 놓는 수묵화. 책과 장마다 늘 같은 것이 나온다 */
 export const ink = (id, n) => `ink/${(Number(id.replace('w', '')) + n) % 8}.webp`
 
 /** 표지: 그림 위에 붓글씨 제목과 붉은 도장. small 은 서가에 꽂힌 작은 책(240px 사본, 보일 때만 받는다) */
 export function cover(b, tag = 'span', small = false) {
-  const own = INK_COVER[b.id], art = b.cover && !own
-  const src = art ? `books/${b.id}/cover.webp` : own ? `ink/${own}.webp` : ink(b.id, 0)
-  const e = el(tag + '.book.' + (art ? 'art' : 'ink'), {},
-    el('img', { loading: small ? 'lazy' : 'eager', src: small ? src.replace('ink/', 'ink/s/').replace('cover.', 'small.') : src, alt: art ? b.coverAlt : '', decoding: 'async' }),
+  const src = b.cover ? `books/${b.id}/cover.webp` : ink(b.id, 0)
+  const e = el(tag + '.book.' + (b.cover ? 'art' : 'ink'), {},
+    el('img', { loading: small ? 'lazy' : 'eager', src: small ? src.replace('ink/', 'ink/s/').replace('cover.', 'small.') : src, alt: b.cover ? b.coverAlt : '', decoding: 'async' }),
     el('span.title', {}, b.title), el('img.seal', { src: 'icon.svg', alt: '' }))
   const long = Math.max(...b.title.split(' ').map((w) => w.length)), all = b.title.length
   e.style.setProperty('--fit', Math.min(38, 150 / Math.max(long, all > 6 ? all / 2 + 1 : all)) + 'cqw')

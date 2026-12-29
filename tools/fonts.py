@@ -51,7 +51,7 @@ def build():
     for id, d in full.items():
         body = [p for c in d['chapters'] for p in c['text']]
         subset(DOCS / 'books' / id, {
-            'text': ASCII + ''.join(body) + '“”‘’＊…',
+            'text': ASCII + ''.join(body) + ''.join(c['alt'] for c in d['chapters']) + d['coverAlt'] + '“”‘’＊…',  # 그림이 뜨기 전에 설명 글이 잠깐 보인다
             'brush': d['title'] + heads + '0123456789' + ''.join(c['title'] for c in d['chapters']) + ''.join(''.join(c['text'])[:2] for c in d['chapters']) + '“‘'})
 
 
