@@ -56,6 +56,7 @@ export function toast(text, ms = 5000) {
   const e = el('p', { id: 'toast', role: 'status', onclick() { e.remove() } }, text)
   document.body.append(e)
   setTimeout(() => e.remove(), ms)
+  return e
 }
 
 /** 새 편 알림을 켜고 끄는 단추 */

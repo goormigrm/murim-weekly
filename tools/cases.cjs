@@ -101,6 +101,11 @@ const cases = {
     await p.click('button[popovertarget=toc]'); await p.screenshot({ path: `${out}/목차.png` }); await p.keyboard.press('Escape'); assert.equal(await p.locator('#toc').isVisible(), false)
     await p.click('button[popovertarget=toc]'); await p.touchscreen.tap(30, 600); assert.equal(await p.locator('#toc').isVisible(), false, '바깥을 누르면 닫힌다')
   }],
+  '이어 읽기: 화면이 달라졌는데 쪽수만 우연히 같아도 읽던 문단으로': [PC, async (p) => {
+    await p.goto(read); await ready(p); const pages = await total(p); await p.goto(SITE)
+    await p.evaluate(([id, pages]) => localStorage.setItem('murim:pos:' + id, JSON.stringify({ p: 300, page: 2, pages, pct: 5, done: false, form: '1/1' })), [id, pages]); await p.goto(read); await ready(p)
+    assert.ok(await p.evaluate(() => { const v = document.getElementById('view').getBoundingClientRect(); return [...document.querySelectorAll('#flow > *')[300].getClientRects()].some((r) => r.right > v.left && r.left < v.right) }))
+  }],
   '보기: 글자를 가장 작게, 가장 크게 해도 잘리지 않고 자리가 남는다': [PHONE, async (p) => {
     await open(p); for (let i = 0; i < 8; i++) await press(p, 'ArrowRight')
     await p.click('button[popovertarget=look]')
@@ -194,10 +199,10 @@ const cases = {
     if (!await p.waitForSelector('#play:not([hidden])', { timeout: 3000 }).catch(() => 0)) return '이 편에는 소리가 없음'
     const at = () => p.evaluate(() => { const v = document.getElementById('view').getBoundingClientRect(), e = document.querySelector('.lit'); return { t: sound.currentTime, on: !sound.paused, src: sound.src.split('/').pop().slice(0, 2), seen: [...e.getClientRects()].some((r) => r.right > v.left + 1 && r.left < v.right - 1), text: e.textContent.slice(0, 12) } })
     const sounding = async (was) => { await p.waitForFunction((was) => !sound.paused && !sound.seeking && sound.currentTime > was + .3, was); await calm(p); await p.waitForTimeout(600); await calm(p) }
-    await p.click('#play'); await sounding(0); let s = await at(); assert.equal(await page(p), 2, '표지에서 누르면 1장부터'); assert.ok(s.src === '01' && s.seen); assert.equal(await text(p, '#play span'), '멈춤')
-    await p.evaluate(async (id) => { const t = await (await fetch(`books/${id}/audio.json`)).json(); sound.currentTime = t.chapters[0].starts[1] - .4 }, id); await p.waitForFunction(() => document.getElementById('num').value === '3'); await p.waitForTimeout(500); s = await at(); assert.ok(s.seen && s.on, '제목을 읽고 나면 글이 있는 쪽으로')
-    await press(p, 'ArrowRight'); await press(p, 'ArrowRight'); await sounding(s.t); const far = await at(); assert.equal(await page(p), 5); assert.ok(far.seen && far.t > s.t + 5, '넘긴 쪽부터 읽는다')
-    await p.click('#play'); assert.equal((await at()).on, false); await p.waitForTimeout(700); assert.equal(await page(p), 5); await p.click('#play'); await sounding(far.t); assert.ok((await at()).t < far.t + 8, '멈췄던 곳부터')
+    await p.click('#play'); await sounding(0); let s = await at(); assert.ok(s.src === '01' && s.seen, '표지에서 누르면 1장부터'); assert.equal(await text(p, '#play span'), '멈춤')
+    await p.evaluate(async (id) => { const t = await (await fetch(`books/${id}/audio.json`)).json(); sound.currentTime = t.chapters[0].starts[1] - .4 }, id); await p.waitForFunction(() => document.querySelector('p.lit')); await calm(p); s = await at(); assert.ok(s.seen && s.on, '제목을 읽고 나면 글이 있는 쪽으로'); const from = await page(p)
+    await press(p, 'ArrowRight'); await press(p, 'ArrowRight'); await sounding(s.t); const far = await at(); assert.equal(await page(p), from + 2); assert.ok(far.seen && far.t > s.t + 5, '넘긴 쪽부터 읽는다')
+    await p.click('#play'); assert.equal((await at()).on, false); await p.waitForTimeout(700); assert.equal(await page(p), from + 2); await p.click('#play'); await sounding(far.t); assert.ok((await at()).t < far.t + 8, '멈췄던 곳부터')
     await p.click('button[popovertarget=toc]'); await p.locator('#toc button').nth(3).click(); await calm(p); await sounding(0); s = await at(); assert.ok(s.src === '04' && s.seen, '목차로 옮겨도 따라간다')
     await p.evaluate(() => { sound.currentTime = sound.duration - 1 }); await p.waitForFunction(() => sound.src.includes('/05.mp3') && sound.currentTime > .3); await calm(p); assert.ok((await at()).seen); assert.equal(await text(p, '#where'), await p.locator('#toc button').nth(4).textContent(), '장이 끝나면 다음 장으로')
     await p.click('label:has(#night)').catch(() => {}); await p.setViewportSize({ width: 420, height: 800 }); await calm(p); await sounding(0); assert.ok((await at()).seen, '화면이 바뀌어도 읽는 곳이 보인다')
@@ -207,7 +212,7 @@ const cases = {
   '듣기: 폰에서는 메뉴를 열어 누르고, 누르면 글만 남는다': [PHONE, async (p) => {
     await p.goto(read); await ready(p); if (!await p.waitForSelector('#play:not([hidden])', { timeout: 3000, state: 'attached' }).catch(() => 0)) return '이 편에는 소리가 없음'
     const v = p.viewportSize(); await p.touchscreen.tap(v.width / 2, v.height / 2); await calm(p); await p.tap('#play'); await gone(p); await p.waitForFunction(() => document.querySelector('.lit')); await p.waitForFunction(() => document.getElementById('num').value === '2')
-    await p.touchscreen.tap(v.width / 2, v.height / 2); await calm(p); assert.equal(await text(p, '#play span'), '멈춤'); await p.tap('#play'); assert.equal(await text(p, '#play span'), '듣기')
+    await p.touchscreen.tap(v.width / 2, v.height / 2); await calm(p); assert.equal(await text(p, '#play span'), '멈춤'); await p.tap('#play'); await p.waitForFunction(() => document.querySelector('#play span').textContent === '듣기')
     const over = await p.evaluate(() => { const [a, b] = [document.getElementById('play'), document.getElementById('slide')].map((e) => e.getBoundingClientRect()); return a.right > b.left || document.documentElement.scrollWidth > innerWidth }); assert.equal(over, false)
   }],
   '새 편 알림: 켜고, 다시 와도 켜져 있고, 끈다': [PHONE, async (p) => {

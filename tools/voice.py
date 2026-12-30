@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / 'build/site-audio'
 LINE = '눈이 그친 산길에 발자국 하나가 남아 있었다. 노인은 검을 내려놓고 오래도록 그 자리를 보았다.'  # voice.wav 가 읽은 글
-CARDS = 4
+CARDS = 5  # 열 장을 두 장씩
 
 
 def hangul(n):

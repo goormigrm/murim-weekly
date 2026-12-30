@@ -50,6 +50,9 @@ function layout() {
   const col = two ? W / 2 - pad * 2 : W - pad * 2
   Object.assign(flow.style, { columnWidth: col + 'px', columnGap: pad * 2 + 'px', marginLeft: pad + 'px', width: W - pad * 2 + 'px' })
   flow.classList.toggle('two', two)
+  const form = `${Math.round(col)}/${look.size}`
+  if ((pos.form ?? form) !== form) pos.pages = 0 // 화면이나 글자가 달라졌는데 쪽수만 우연히 같을 수 있다
+  pos.form = form
   const before = pages
   pages = endPageOf(paras.at(-1)) + 1
   if (pages !== before) seen = new Set() // 쪽 번호가 달라졌다
@@ -150,7 +153,7 @@ if (full) {
   $('full').onclick = () => { if (!full) fill(); focus(!full) }
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && full) focus(false) }) // 뒤로 단추로 풀었을 때
   focus(true)
-  if (!store.get('hint')) { store.set('hint', 1); toast(`가운데를 누르면 메뉴${entry.audio ? '와 듣기가' : '가'} 나옵니다`) }
+  if (!store.get('hint')) { store.set('hint', 1); toast(`가운데를 누르면 메뉴${entry.audio ? '와 듣기가' : '가'} 나옵니다`).style.pointerEvents = 'none' } // 안내 위를 눌러도 메뉴가 나오게
 }
 
 // ---------- 넘기기: 밀기(브라우저 기본), 양옆 누르기, 단추, 글쇠 ----------
@@ -203,7 +206,7 @@ num.onchange = () => {
 $('jump').onsubmit = (e) => { e.preventDefault(); num.blur(); view.focus({ preventScroll: true }) }
 
 // ---------- 듣기: 지금 쪽부터 읽어 주고, 읽는 문단을 따라 쪽이 저절로 넘어간다 ----------
-let tape = null, reel = -1, lit = null // 문단마다의 시각표, 소리가 걸린 장, 읽는 중인 문단
+let tape = null, reel = -1, lit = null, aim = -1 // 문단마다의 시각표, 소리가 걸린 장, 읽는 중인 문단, 목차에서 고른 장
 const high = (rs) => rs.reduce((a, r) => a + r.height, 0)
 /** k 번째 문단에서 소리가 시작하는 때와 길이 */
 const span = (k) => {
@@ -221,6 +224,7 @@ function here() {
 }
 /** n 쪽에서 시작하는 첫 문단에 소리를 맞춘다. 한 문단이 쪽을 다 채웠으면 그만큼 들어간 곳 */
 function cue(n) {
+  if (chapters[aim]?.from === n) return wind(aim, 0) // 펼친 두 쪽의 왼쪽에 앞 장 끝이 남아 있어도 고른 장부터
   let k = paras.findIndex((p, j) => j && pageOf(p) >= n), skip = 0
   if (pageOf(paras[k] ?? paras[0]) !== n && n) {
     k = (k < 0 ? paras.length : k) - 1
@@ -267,7 +271,7 @@ if ('mediaSession' in navigator) for (const [key, step] of [['previoustrack', -1
 
 // ---------- 평, 목차, 보기(글자 크기, 어두운 바탕) ----------
 $('say').onclick = () => go(!atEnd ? pages : pos.pages === pages ? pos.page : pageOf(paras[pos.p]), true) // 평점 쪽에서 다시 누르면 읽던 곳
-$('toc').firstElementChild.append(...chapters.map((c) => el('li', {}, el('button', { onclick() { $('toc').hidePopover(); bars(false); go(c.from, true) } }, c.title))))
+$('toc').firstElementChild.append(...chapters.map((c, i) => el('li', {}, el('button', { onclick() { $('toc').hidePopover(); bars(false); aim = i; if (!sound.paused) wind(i, 0); go(c.from, true) } }, c.title))))
 const look = store.get('look', { size: 18, theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'hanji' })
 function dress() {
   document.documentElement.dataset.theme = look.theme
