@@ -1,8 +1,8 @@
-import { call, cover, el, FREE, GUEST, ink, readerId, shelf, stars, store, tell } from './shared.js'
+import { app, bell, call, cover, el, FREE, GUEST, ink, readerId, shelf, stars, store, tell, toast } from './shared.js'
 
 const $ = (id) => document.getElementById(id)
 const view = $('view'), flow = $('flow'), after = $('after')
-const id = new URLSearchParams(location.search).get('b') ?? ''
+const id = early.id ?? ''
 const entry = shelf.books.find((b) => b.id === id)
 if (!entry) location.replace('./')
 const book = await early.book.then((r) => r.json())
@@ -23,8 +23,8 @@ const chapters = book.chapters.map((c, i) => {
     el('h2', {}, el('small', {}, `${i + 1}장`), c.title))
   const ps = c.text.map((t) => (t === '* * *' ? el('p.brk', {}, '＊') : el('p', {}, quotes(t))))
   flow.append(open, ...ps)
-  paras.push(open, ...ps)
-  return { title: c.title, open, img, src: c.image ? `books/${id}/${c.image}` : ink(id, i) }
+  const first = paras.push(open, ...ps) - ps.length - 1 // 이 장의 첫 문단 번호(장 제목 쪽)
+  return { title: c.title, open, first, img, src: c.image ? `books/${id}/${c.image}` : ink(id, i) }
 })
 /** 그림은 n 쪽이 든 장과 그 다음 장 것만 받는다 */
 function bring(n) {
@@ -36,6 +36,7 @@ function bring(n) {
 const pos = store.get('pos:' + id, {})
 if (pos.done || pos.p === undefined) Object.assign(pos, { p: 0, page: 0, pages: 0, pct: 0, done: false }) // 다 읽은 책을 다시 열면 처음부터
 let W = 1, pages = 1, page = 0, moving = false, atEnd = false, ended = false, shown
+const sound = new Audio()
 let secs = 0, turned = 0, touched = Date.now(), seen = new Set()
 const at = (x) => Math.max(0, Math.floor((x - view.getBoundingClientRect().left + view.scrollLeft + 1) / W))
 const pageOf = (e) => at(e.getBoundingClientRect().left)
@@ -109,12 +110,14 @@ function settle() {
   slide.style.setProperty('--at', Math.min(page / (pages - 1), 1))
   $('prev').disabled = page === 0
   $('next').disabled = atEnd
+  if (atEnd) sound.pause()
+  else if (!sound.paused && here() !== page) cue(page) // 듣다가 쪽을 넘기면 소리도 그 쪽부터
   if (atEnd !== ended) bars(ended = atEnd) // 평점 쪽에서는 '읽던 곳' 이 보여야 한다
   if (atEnd && shown !== pos.done) { shown = pos.done; ending() }
 }
 
 // ---------- 얼마나 읽었는지 세기 (관리자 화면) ----------
-setInterval(() => { if (!document.hidden && !atEnd && Date.now() - touched < 180_000) secs++ }, 1000) // 3분 넘게 안 넘기면 자리를 비운 것
+setInterval(() => { if (!atEnd && (!sound.paused || !document.hidden && Date.now() - touched < 180_000)) secs++ }, 1000) // 3분 넘게 안 넘기면 자리를 비운 것. 듣는 동안은 화면을 꺼도 센다
 function report() {
   if (!secs && !turned) return
   tell('/read', { book: id, secs, turned, pct: pos.pct })
@@ -129,10 +132,10 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { set
 
 // ---------- 전체 화면: 폰과 패드에서는 늘 이것으로 시작한다. 글만 남고, 가운데를 누르면 위아래 막대가 나온다 ----------
 let full = matchMedia('(pointer: coarse)').matches
-const bars = (on) => { document.body.classList.toggle('bars', on); $('hint').hidden = true }
+const bars = (on) => { document.body.classList.toggle('bars', on); document.getElementById('toast')?.remove() }
 /** 브라우저의 주소 줄까지 걷는다. 손이 닿은 뒤에만 되고, 아이폰 사파리에는 없는 기능이라 그때는 우리 막대만 걷힌다 */
 function fill() {
-  if (!document.fullscreenEnabled || document.fullscreenElement) return false
+  if (app || !document.fullscreenEnabled || document.fullscreenElement) return false
   document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {})
   return true
 }
@@ -147,7 +150,7 @@ if (full) {
   $('full').onclick = () => { if (!full) fill(); focus(!full) }
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && full) focus(false) }) // 뒤로 단추로 풀었을 때
   focus(true)
-  if (!store.get('hint')) { store.set('hint', 1); $('hint').hidden = false; setTimeout(() => { $('hint').hidden = true }, 5000) }
+  if (!store.get('hint')) { store.set('hint', 1); toast(`가운데를 누르면 메뉴${entry.audio ? '와 듣기가' : '가'} 나옵니다`) }
 }
 
 // ---------- 넘기기: 밀기(브라우저 기본), 양옆 누르기, 단추, 글쇠 ----------
@@ -199,6 +202,69 @@ num.onchange = () => {
 }
 $('jump').onsubmit = (e) => { e.preventDefault(); num.blur(); view.focus({ preventScroll: true }) }
 
+// ---------- 듣기: 지금 쪽부터 읽어 주고, 읽는 문단을 따라 쪽이 저절로 넘어간다 ----------
+let tape = null, reel = -1, lit = null // 문단마다의 시각표, 소리가 걸린 장, 읽는 중인 문단
+const high = (rs) => rs.reduce((a, r) => a + r.height, 0)
+/** k 번째 문단에서 소리가 시작하는 때와 길이 */
+const span = (k) => {
+  const i = chapters.findLastIndex((c) => c.first <= k), { starts, secs } = tape.chapters[i], n = k - chapters[i].first
+  return { i, from: starts[n], len: (starts[n + 1] ?? secs) - starts[n] }
+}
+/** 지금 소리가 나는 쪽. 문단이 여러 쪽에 걸치면 읽은 만큼 들어간 쪽 */
+function here() {
+  if (reel < 0) return -1
+  const { starts } = tape.chapters[reel], n = Math.max(starts.findLastIndex((t) => t <= sound.currentTime + .05), 0)
+  const p = paras[chapters[reel].first + n], { from, len } = span(chapters[reel].first + n), rs = [...p.getClientRects()]
+  if (p !== lit) { lit?.classList.remove('lit'); lit = p; p.classList.add('lit') }
+  let left = (sound.currentTime - from) / len * high(rs)
+  return at((rs.find((r) => (left -= r.height) < 0) ?? rs.at(-1)).left)
+}
+/** n 쪽에서 시작하는 첫 문단에 소리를 맞춘다. 한 문단이 쪽을 다 채웠으면 그만큼 들어간 곳 */
+function cue(n) {
+  let k = paras.findIndex((p, j) => j && pageOf(p) >= n), skip = 0
+  if (pageOf(paras[k] ?? paras[0]) !== n && n) {
+    k = (k < 0 ? paras.length : k) - 1
+    const rs = [...paras[k].getClientRects()]
+    skip = high(rs.filter((r) => at(r.left) < n)) / high(rs) + .001
+  }
+  const { i, from, len } = span(k)
+  wind(i, from + len * skip)
+}
+function wind(i, t) {
+  if (i === reel && sound.readyState) { sound.currentTime = t; return }
+  reel = i
+  const playing = !sound.paused || sound.ended
+  sound.src = `${shelf.audio}/${id}/${String(i + 1).padStart(2, '0')}.mp3?v=${tape.v}#t=${t.toFixed(2)}`
+  if (playing) sound.play().catch(() => {})
+  if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: `${i + 1}장 ${chapters[i].title}`, artist: book.title, album: '주간강호', artwork: [{ src: `books/${id}/cover.webp`, type: 'image/webp' }] })
+}
+sound.ontimeupdate = () => {
+  if (sound.paused || moving || goal !== page || atEnd) return
+  const n = here()
+  if (n === page) return
+  go(n)
+  if (document.hidden) { view.scrollLeft = n * W; settle() } // 화면이 꺼져 있으면 넘기기가 멈춘 줄을 브라우저가 알려 주지 않는다
+}
+sound.onended = () => {
+  if (reel + 1 < chapters.length) wind(reel + 1, 0)
+  else go(pages)
+}
+sound.onplay = sound.onpause = () => {
+  $('play').classList.toggle('on', !sound.paused)
+  $('play').lastElementChild.textContent = sound.paused ? '듣기' : '멈춤'
+  touched = Date.now()
+}
+sound.onerror = () => { reel = -1; toast('소리를 불러오지 못했습니다.\n잠시 뒤 다시 눌러 주세요.') }
+$('play').onclick = () => {
+  if (!sound.paused) return sound.pause()
+  if (atEnd) $('say').click()
+  if (here() !== goal) cue(goal)
+  sound.play().catch(() => {})
+  if (full) bars(false)
+}
+if (entry.audio) fetch(`books/${id}/audio.json`, { cache: 'no-cache' }).then((r) => r.json()).then((t) => { tape = t; $('play').hidden = false }).catch(() => {})
+if ('mediaSession' in navigator) for (const [key, step] of [['previoustrack', -1], ['nexttrack', 1]]) navigator.mediaSession.setActionHandler(key, () => { if (chapters[reel + step]) wind(reel + step, 0) })
+
 // ---------- 평, 목차, 보기(글자 크기, 어두운 바탕) ----------
 $('say').onclick = () => go(!atEnd ? pages : pos.pages === pages ? pos.page : pageOf(paras[pos.p]), true) // 평점 쪽에서 다시 누르면 읽던 곳
 $('toc').firstElementChild.append(...chapters.map((c) => el('li', {}, el('button', { onclick() { $('toc').hidePopover(); bars(false); go(c.from, true) } }, c.title))))
@@ -229,6 +295,7 @@ async function ending() {
   const box = el('div.end', {}, el('h2', {}, pos.done ? '끝까지 읽으셨습니다' : '이 이야기, 어떠셨습니까'))
   after.replaceChildren(box)
   box.prepend(id === GUEST ? el('img', { src: 'ink/face.webp', alt: '국수 그릇을 든 철면수심', width: 750, height: 750 }) : cover(entry, 'div', true))
+  box.append(bell())
   if (entry.sequel) box.append(el('a.go', { href: `read.html?b=${entry.sequel}` }, '후속작 읽기'))
   const free = el('p.free', {}, book.note ? `${book.note.replace(/([.]) +/g, '$1\n')}\n\n${FREE}` : FREE)
   if (!shelf.api) return box.append(free)
@@ -260,6 +327,6 @@ async function ending() {
     () => { pos.stars = Number(new FormData(form).get('stars')); say.textContent = '평을 남겼습니다. 고맙습니다.'; form.querySelector('button').textContent = '평 고치기' })
   box.append(form)
   if (!entry.sequel) box.append(wish)
-  box.append(say, el('h3', {}, pos.done ? '읽은 이들의 평' : '읽은 이들의 평 (줄거리가 드러날 수 있습니다)'), list, el('h3', {}, '알림'), free)
+  box.append(say, el('h3', {}, pos.done ? '읽은 이들의 평' : '읽은 이들의 평 (줄거리가 드러날 수 있습니다)'), list, el('h3', {}, '안내'), free)
   refresh().catch((err) => { say.textContent = err.message })
 }

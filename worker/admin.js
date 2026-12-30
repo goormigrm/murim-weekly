@@ -5,7 +5,7 @@ const time = (s) => (s = Math.round((s ?? 0) / 60), s < 60 ? `${s}분` : `${Math
 const bar = (n, max, tip) => `<i class="bar" style="width:${max ? (n / max) * 100 : 0}%" title="${esc(tip)}"></i>`
 
 /** keeper: 비밀번호로 들어온 사람. 지우기 단추가 보인다 */
-export function page({ today, week, all, books, days, reviews }, titles, keeper) {
+export function page({ today, week, all, books, bells, days, reviews }, titles, keeper) {
   const name = (id) => esc(titles[id] ?? id)
   const tile = (label, s) => `<section class="tile"><h2>${label}</h2><p><b>${num(s.people)}</b>명</p><dl><dt>읽은 쪽</dt><dd>${num(s.turned)}쪽</dd><dt>읽은 시간</dt><dd>${time(s.secs)}</dd></dl></section>`
   const top = Math.max(...days.map((d) => d.people), 1)
@@ -25,6 +25,7 @@ ul { list-style: none; margin: 0; padding: 0 } li { display: flex; gap: 14px; al
 a { color: var(--red) } button { font: inherit; font-size: .9rem; min-height: 40px; padding: 0 14px; border: 1px solid var(--red); border-radius: 4px; background: none; color: var(--red); cursor: pointer }
 </style><h1>주간강호 관리자</h1>
 <div class="tiles">${tile('오늘 온 사람', today)}${tile('최근 7일에 온 사람', week)}${tile('지금까지 온 사람', all)}</div>
+<p>새 편 알림을 켠 브라우저 <b>${num(bells)}</b>개</p>
 <h2>책마다 얼마나 읽었나</h2>
 ${books.map((b) => { const most = Math.max(...b.reached, 1); return `<section class="book"><div><h3>${name(b.book)}</h3><dl>
 <dt>책을 편 사람</dt><dd>${num(b.opened)}명</dd><dt>끝까지 읽은 사람</dt><dd>${num(b.done)}명</dd><dt>평균 진행</dt><dd>${num(b.pct)}%</dd>

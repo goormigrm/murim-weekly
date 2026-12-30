@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""한 주에 한 편: 기획 → 집필 → 비평 → 다시 쓰기 → 교정 → 막힌 문장 풀기 → 그림 → 발행.
+"""한 주에 한 편: 기획 → 집필 → 비평 → 다시 쓰기 → 교정 → 막힌 문장 풀기 → 앞뒤 대조 → 그림 → 소리 → 발행 → 새 편 알림.
 
   weekly.py [작품번호]            끝까지 (번호를 안 주면 이번 주, 예: 2027w01)
   weekly.py [작품번호] --text     글까지만 만들어 build/ 에 둠 (--push 와 같이 쓰면 그림 없이 바로 냄)
-  weekly.py [작품번호] --ready    글과 그림까지 만들어 build/ 에 두고 사이트에는 안 놓음 (미리 써 두기)
+  weekly.py [작품번호] --ready    글, 그림, 소리까지 만들어 build/ 에 두고 사이트에는 안 놓음 (미리 써 두기)
   weekly.py [작품번호] --push     발행까지 하고 GitHub 에 올림 (타이머가 쓰는 것. 미리 써 둔 편이면 올리기만 한다)
 
 단계마다 build/<번호>/ 에 저장하고, 다시 돌리면 끝난 단계는 건너뛴다. 어떤 단계를 다시 하려면 그 파일을 지운다.
 글을 쓰는 Claude 는 도구를 모두 끄고 부른다(글만 돌려받음). 표준 라이브러리만 쓴다.
 """
-import concurrent.futures, datetime, fcntl, json, os, random, re, shutil, subprocess, sys, urllib.request
+import base64, concurrent.futures, datetime, fcntl, json, os, random, re, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -424,6 +424,8 @@ def publish(book, plan, chs, art, prev_id):
     note = ' '.join(l[2:] for l in brief_of(book).splitlines() if l.startswith('> '))
     if note:
         meta['note'] = note
+    if has('audio.json'):
+        meta['audio'] = True
     chapters = [{'title': plan['chapters'][i]['title'], 'image': f'{i + 1:02}.webp' if has(f'{i + 1:02}.webp') else None,
                  'alt': art['chapters'][i]['alt_ko'], 'text': t.split('\n\n')} for i, t in enumerate(chs)]
     (d / 'book.json').write_text(json.dumps({**meta, 'chapters': chapters}, ensure_ascii=False, indent=1))
@@ -438,8 +440,9 @@ def publish(book, plan, chs, art, prev_id):
         if b['id'] == prev_id:
             b['sequel'] = book
     (BOOKS / 'index.json').write_text(json.dumps(idx, ensure_ascii=False, indent=1))
-    import fonts
+    import card, fonts
     fonts.build()
+    card.build()
     log('발행 준비', book, meta['title'], f'{n}자 {meta["minutes"]}분, 그림', sum(1 for c in chapters if c['image']) + meta['cover'])
 
 
@@ -455,6 +458,25 @@ def this_week(books, today):
         return books[0]['id']
     week = lambda d: '{0}w{1:02}'.format(*d.isocalendar())
     return week(today) if week(today) not in [b['id'] for b in books] else week(today + datetime.timedelta(7))
+
+
+def ring(book):
+    """새 편 알림을 켠 사람들에게 알린다. 사이트에 정말 뜬 뒤에 보내고, 이미 알린 사람은 서버가 거른다"""
+    get = lambda url, **kw: json.loads(urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'murim-weekly', **kw}, method='POST' if kw else 'GET'), timeout=60).read())
+    for _ in range(40):
+        if get(f'https://goormigrm.github.io/murim-weekly/books/index.json?t={time.time()}')['books'][0]['id'] == book:
+            break
+        time.sleep(30)
+    else:
+        raise RuntimeError('20분이 지나도 사이트에 새 편이 안 보임')
+    key = base64.b64encode(b'x:' + (ROOT / 'worker/.secret').read_bytes().strip()).decode()
+    told = 0
+    for _ in range(600):
+        r = get(f'{shelf()["api"]}/push/send?book={book}', Authorization='Basic ' + key)
+        told += r['sent']
+        if not r['left'] or not r['sent'] + r['gone']:
+            break
+    log(f'알림 {told}명, 못 보낸 {r["left"]}명')
 
 
 def main():
@@ -478,18 +500,30 @@ def main():
                 raise
             late = e
             log('그림 없이 먼저 냄:', e)
+        try:  # 소리는 없어도 읽을 수 있으니 기다리지 않는다. 안 되면 먼저 내고 한 시간 뒤 덧붙인다
+            import voice
+            voice.make(BUILD, plan['title'], [c['title'] for c in plan['chapters']], chs, log)
+            if '--ready' not in sys.argv:
+                voice.put(book, BUILD)
+        except (Exception, SystemExit) as e:
+            late = late or e
+            log('소리 없이 먼저 냄:', e)
     if '--ready' in sys.argv or '--text' in sys.argv and not push:  # 책장에 넣는 것은 낼 때만. 미리 쓴 편이 책장 목록에 섞여 나가지 않게
         return log('준비 끝', book, plan['title'])
     publish(book, plan, chs, art, prev_id)
     if push:
         git = lambda *a: subprocess.run(['git', '-C', str(ROOT), *a], check=True)
-        git('add', f'docs/books/{book}', 'docs/books/index.json', 'docs/fonts')
+        git('add', 'docs/books', 'docs/fonts')
         if subprocess.run(['git', '-C', str(ROOT), 'diff', '--cached', '--quiet']).returncode:
             git('commit', '-qm', f'{book} {plan["title"]}')
         git('push', '-q')
         log('올림')
+        try:
+            ring(book)
+        except Exception as e:
+            log('알림을 못 보냄:', e)
     if late:
-        sys.exit('그림은 한 시간 뒤 다시')
+        sys.exit('그림이나 소리는 한 시간 뒤 다시')
 
 
 if __name__ == '__main__':

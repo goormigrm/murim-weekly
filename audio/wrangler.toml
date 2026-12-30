@@ -1,0 +1,9 @@
+# 듣기 소리 파일만 내주는 곳. 올리기는 tools/voice.py 가 한다
+name = "murim-audio"
+main = "audio.js"
+compatibility_date = "2026-09-01"
+
+[assets]
+directory = "../build/site-audio"
+binding = "FILES"
+run_worker_first = true

@@ -1,4 +1,4 @@
-import { call, cover, el, FREE, GUEST, shelf, store, tell } from './shared.js'
+import { app, bell, call, cover, el, FREE, GUEST, shelf, store, tell } from './shared.js'
 
 const main = document.getElementById('shelf')
 
@@ -12,7 +12,7 @@ const action = (b) => {
 let stats = null
 const facts = (b) => {
   const s = stats?.[b.id]
-  return [`약 ${b.minutes}분`, s?.n && `★ ${s.avg.toFixed(1)} (${s.n}명)`, b.sequel ? '후속작 나옴' : s?.votes && `후속작 바람 ${s.votes}/${shelf.sequelAt}`]
+  return [`약 ${b.minutes}분`, b.audio && '듣기 있음', s?.n && `★ ${s.avg.toFixed(1)} (${s.n}명)`, b.sequel ? '후속작 나옴' : s?.votes && `후속작 바람 ${s.votes}/${shelf.sequelAt}`]
     .filter(Boolean).map((t) => el('span', {}, t))
 }
 
@@ -20,7 +20,7 @@ const facts = (b) => {
 const RECENT = 6 // 이보다 많으면 '모두 보기'로 서가를 편다
 const all = document.getElementById('all')
 let picked = shelf.books[0]
-const scene = document.querySelector('.scene')
+const scene = document.querySelector('.scene'), ring = bell()
 const spine = (b) => el('li', {}, el('button', { ariaPressed: b === picked, onclick() { all.hidePopover(); picked = b; show(); main.querySelector('.go').focus() } },
   cover(b, 'span', true), el('span', {}, el('strong', {}, b.title), el('small', {}, action(b)))))
 function show() {
@@ -33,7 +33,7 @@ function show() {
       el('div.about', {},
         el('h2', {}, b.title),
         el('p.blurb', {}, b.blurb.replace(/([.?!]["'”’]?) +/g, '$1\n')),
-        el('div.start', {}, el('a.go', { href }, action(b)), el('p.facts', {}, ...facts(b))))),
+        el('div.start', {}, el('a.go', { href }, action(b)), ring, el('p.facts', {}, ...facts(b))))),
     ...(n > 1 ? [el('ul.row', { ariaLabel: '모든 이야기' }, ...shelf.books.slice(0, RECENT).map(spine),
       n > RECENT ? el('li', {}, el('button.more', { popoverTargetElement: all }, '모두 보기', el('small', {}, `${n}편`))) : null)] : []))
   all.replaceChildren(el('h2', {}, '모든 이야기'), el('ul', {}, ...shelf.books.map(spine)))
@@ -43,7 +43,7 @@ if (picked) {
   call('/stats').then((s) => { stats = s; main.querySelector('.facts').replaceChildren(...facts(picked)) }).catch(() => {})
 } else main.replaceChildren(el('p.note', {}, '첫 이야기를 쓰는 중입니다.'))
 // 폰, 패드: 읽기를 누르면 전체 화면으로 연다. 다른 주소로 넘어가면 전체 화면이 풀리므로 이 자리에서 읽는 화면으로 갈아 끼운다
-if (matchMedia('(pointer: coarse)').matches && document.fullscreenEnabled) main.addEventListener('click', async (e) => {
+if (matchMedia('(pointer: coarse)').matches && document.fullscreenEnabled && !app) main.addEventListener('click', async (e) => {
   const a = e.target.closest('a')
   if (!a) return
   e.preventDefault()

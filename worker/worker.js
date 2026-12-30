@@ -3,7 +3,9 @@
 // 배포 (worker 폴더에서):
 //   npx wrangler deploy                    -> https://murim-weekly.<계정>.workers.dev 를 docs/books/index.json 의 "api" 에 적는다
 //   npx wrangler secret put ADMIN_KEY      # 관리자 화면 비밀번호 (16자 넘게)
+//   node vapid.mjs                         # 새 편 알림에 서명하는 열쇠를 한 번 만든다(바꾸면 그때까지 켠 알림이 모두 끊긴다)
 // 관리자 화면: https://murim-weekly.<계정>.workers.dev/ 는 누구나 본다(접속, 읽은 양, 평). 1분에 한 번 새로 센다
+// 새 편 알림: tools/weekly.py 가 책을 올린 뒤 POST /push/send 를 부른다. 신호만 보내고 내용은 docs/sw.js 가 책장에서 읽는다
 // 평 지우기: 그 뒤에 /admin 을 붙여 열고 비밀번호 칸에 ADMIN_KEY (아이디는 아무거나)
 // 시험: npx wrangler dev --port 8798 --var ADMIN_KEY:test-key -> node check.mjs
 //
@@ -16,6 +18,9 @@ const PER_IP = 3000 // 한 주소에서 하루에 새로 생기는 사람과 (�
 const BOOK = /^\d{4}w\d{2}$/
 const READER = /^[0-9a-f-]{36}$/
 let counted = { at: 0 } // 누구나 여는 화면이라 셈을 1분 동안 다시 쓴다
+/** 브라우저 회사들의 알림 서버만. 아무 주소나 받으면 남의 서버를 두드리는 데 쓰인다 */
+const PUSH = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[\w.-]+\.push\.apple\.com|[\w.-]+\.notify\.windows\.com)\/[\w\-.~%:/?=&+]{10,900}$/
+const b64 = (x) => btoa(typeof x === 'string' ? x : String.fromCharCode(...new Uint8Array(x))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const day = (t = Date.now()) => new Date(t + 9 * 3600_000).toISOString().slice(0, 10)
 
 export class Store extends DurableObject {
@@ -26,7 +31,8 @@ export class Store extends DurableObject {
       CREATE TABLE IF NOT EXISTS reviews (id INTEGER PRIMARY KEY, book TEXT, reader TEXT, stars INTEGER, text TEXT, nick TEXT, at INTEGER, UNIQUE (book, reader));
       CREATE TABLE IF NOT EXISTS wishes (book TEXT, reader TEXT, PRIMARY KEY (book, reader)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS days (day TEXT, reader TEXT, turned INTEGER, secs INTEGER, PRIMARY KEY (day, reader)) WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS reads (book TEXT, reader TEXT, pct INTEGER, turned INTEGER, secs INTEGER, PRIMARY KEY (book, reader)) WITHOUT ROWID`)
+      CREATE TABLE IF NOT EXISTS reads (book TEXT, reader TEXT, pct INTEGER, turned INTEGER, secs INTEGER, PRIMARY KEY (book, reader)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS bells (endpoint TEXT PRIMARY KEY, sent TEXT, at INTEGER) WITHOUT ROWID`)
     this.seen = { day: '', ips: new Map() }
   }
 
@@ -60,7 +66,7 @@ export class Store extends DurableObject {
       for (const r of this.rows('SELECT MIN(pct, 100) / 10 step, COUNT(*) n FROM reads WHERE book = ? GROUP BY step', b.book)) b.reached[r.step] = r.n
     }
     return {
-      today: sum(today), week: sum(week), all: sum(''), books,
+      today: sum(today), week: sum(week), all: sum(''), books, bells: this.rows('SELECT COUNT(*) n FROM bells')[0].n,
       days: this.rows('SELECT day, COUNT(*) people, SUM(turned) turned, SUM(secs) secs FROM days GROUP BY day ORDER BY day DESC LIMIT 30'),
       reviews: this.rows('SELECT id, book, stars, text, nick, at FROM reviews ORDER BY at DESC LIMIT 200').map(({ at, ...r }) => ({ ...r, day: day(at) })),
     }
@@ -113,6 +119,35 @@ export class Store extends DurableObject {
     return {}
   }
 
+  /** 새 편 알림 켜고 끄기. 누가 켰는지는 적지 않는다. seen 은 켤 때 이미 나와 있던 편 */
+  bell(path, d, ip) {
+    if (!(this.env.PUSH_TEST ? /^http:\/\/localhost/ : PUSH).test(d.endpoint)) return { error: '이 브라우저의 알림은 받지 못합니다.' }
+    if (path === '/push/off') this.sql.exec('DELETE FROM bells WHERE endpoint = ?', d.endpoint)
+    else if (!BOOK.test(d.seen)) return { error: '잘못된 요청입니다.' }
+    else if (this.crowded(ip) || this.rows('SELECT COUNT(*) n FROM bells')[0].n > 20_000) return { error: '지금은 알림을 더 받지 못합니다.' }
+    else this.sql.exec('INSERT INTO bells VALUES (?, ?, ?) ON CONFLICT (endpoint) DO NOTHING', d.endpoint, d.seen, Date.now())
+    return {}
+  }
+
+  /** book 이 나왔다고 아직 안 알린 사람 가운데 40명에게 알린다(한 번에 바깥으로 50번까지만 부를 수 있다). left 가 0 이 될 때까지 다시 부른다 */
+  async ring(book) {
+    const { key, pub } = JSON.parse(this.env.VAPID)
+    const sign = await crypto.subtle.importKey('jwk', key, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
+    const passes = {}
+    const pass = (aud) => (passes[aud] ??= (async () => {
+      const head = b64(JSON.stringify({ typ: 'JWT', alg: 'ES256' })) + '.' + b64(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 6 * 3600, sub: SITES[0] + '/murim-weekly/' }))
+      return `vapid t=${head}.${b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, sign, new TextEncoder().encode(head)))}, k=${pub}`
+    })())
+    const out = { sent: 0, gone: 0, failed: 0 }
+    await Promise.all(this.rows('SELECT endpoint FROM bells WHERE sent < ? ORDER BY at LIMIT 40', book).map(async ({ endpoint }) => {
+      const r = await fetch(endpoint, { method: 'POST', headers: { authorization: await pass(new URL(endpoint).origin), ttl: '172800', urgency: 'normal' } }).catch(() => ({ status: 0 }))
+      if (r.status === 404 || r.status === 410) { out.gone++; this.sql.exec('DELETE FROM bells WHERE endpoint = ?', endpoint) } // 알림을 끄거나 지운 브라우저
+      else if (r.status >= 200 && r.status < 300) { out.sent++; this.sql.exec('UPDATE bells SET sent = ? WHERE endpoint = ?', book, endpoint) }
+      else { out.failed++; this.sql.exec('UPDATE bells SET at = ? WHERE endpoint = ?', Date.now(), endpoint); console.log('알림 실패', r.status, new URL(endpoint).host) }
+    }))
+    return { ...out, left: this.rows('SELECT COUNT(*) n FROM bells WHERE sent < ?', book)[0].n }
+  }
+
   remove(id) { this.memo = null; return this.sql.exec('DELETE FROM reviews WHERE id = ?', id).rowsWritten }
 }
 
@@ -132,11 +167,15 @@ export default {
     const route = `${req.method} ${url.pathname}`
     if (route === 'GET /stats') return reply(await db.stats())
     if (route === 'GET /reviews') return reply(BOOK.test(url.searchParams.get('book')) ? await db.list(url.searchParams.get('book')) : { error: '없는 책입니다.' })
-    if (route === 'GET /admin' || route === 'POST /remove') {
+    if (route === 'GET /admin' || route === 'POST /remove' || route === 'POST /push/send') {
       let given = ''
       try { given = atob((req.headers.get('authorization') ?? '').replace(/^Basic /, '')).replace(/^[^:]*:/, '') } catch { /* 빈 비밀번호로 친다 */ }
       if (!(env.ADMIN_KEY?.length >= 16) || !(await same(given, env.ADMIN_KEY)))
         return new Response('평은 관리자만 지울 수 있습니다', { status: 401, headers: { 'content-type': 'text/plain; charset=utf-8', 'www-authenticate': 'Basic realm="murim-weekly", charset="UTF-8"', 'cache-control': 'no-store' } })
+      if (route === 'POST /push/send') {
+        const book = url.searchParams.get('book')
+        return reply(!BOOK.test(book) ? { error: '없는 책입니다.' } : env.VAPID ? await db.ring(book) : { error: 'VAPID 열쇠가 없습니다.' })
+      }
       if (route === 'POST /remove') {
         if (origin !== url.origin) return reply({ error: '관리자 화면에서만 지울 수 있습니다.' }, 403) // 다른 사이트가 시켜서 보내는 것을 막는다
         await db.remove(Number((await req.formData()).get('id')))
@@ -151,14 +190,14 @@ export default {
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" },
       })
     }
-    if (['POST /open', 'POST /review', 'POST /sequel', 'POST /visit', 'POST /read'].includes(route)) {
+    if (['POST /open', 'POST /review', 'POST /sequel', 'POST /visit', 'POST /read', 'POST /push/on', 'POST /push/off'].includes(route)) {
       if (!SITES.includes(origin)) return reply({ error: '이 사이트에서만 남길 수 있습니다.' }, 403)
       const body = await req.text()
       if (body.length > 5000) return reply({ error: '글이 너무 깁니다.' }, 413)
       let d
       try { d = JSON.parse(body) } catch { d = null }
       if (!d || typeof d !== 'object') return reply({ error: '잘못된 요청입니다.' })
-      return reply(await db.act(url.pathname, d, req.headers.get('cf-connecting-ip') ?? ''))
+      return reply(await db[url.pathname.startsWith('/push/') ? 'bell' : 'act'](url.pathname, d, req.headers.get('cf-connecting-ip') ?? ''))
     }
     return reply({ error: '없는 주소입니다.' }, 404)
   },

@@ -1,6 +1,8 @@
 {
  "sequelAt": 10,
  "api": "https://murim-weekly.1117tkdrms.workers.dev",
+ "audio": "https://murim-audio.1117tkdrms.workers.dev",
+ "pushKey": "BL7y9UT9dB5eNV9UrpcN1nip0SGKdTaKbKw0CuQAfV1bkqZ0CNDgklDUav6MWXhDJAk6lU4L1e3aH44q7A2GZpg",
  "books": [
   {
    "id": "2026w54",

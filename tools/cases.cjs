@@ -1,4 +1,4 @@
-// 눌러 보는 시험: 한 경우씩 새 브라우저로. 사이트(localhost:8080)와 서버(worker/check.mjs 첫 줄)를 띄운 뒤
+// 눌러 보는 시험: 한 경우씩 새 브라우저로. 사이트(localhost:8080)와 서버(worker/check.mjs 첫 두 줄)를 띄운 뒤
 //   node tools/cases.cjs <그림 폴더> <작품번호> [이름에 들어가는 말]
 const assert = require('node:assert/strict')
 const { chromium, devices } = require('playwright')
@@ -29,9 +29,9 @@ const kept = (p) => p.evaluate((id) => { const pos = JSON.parse(localStorage.get
 const cases = {
   '책장: 표지, 단추, 뒤로 가기로 드나들기': [PC, async (p) => {
     await p.goto(SITE); await p.waitForSelector('.now')
-    await p.click('.now .cover'); await p.waitForURL(/read\.html/); await p.goBack(); await p.waitForSelector('.now')
-    await p.click('.now .go'); await p.waitForURL(/read\.html/); await calm(p); await p.click('.bar a'); await p.waitForSelector('.now')
-    if (await p.locator('.more').count()) { await p.click('.more'); const n = await p.locator('#all button').count(); await p.locator('#all button').last().click(); assert.ok(n > 6 && !await p.locator('#all').isVisible()); await p.click('.now .go'); await p.waitForURL(/read\.html/); await p.goBack(); await p.waitForSelector('.now') }
+    await p.click('.now .cover'); await p.waitForURL(/books\/\d/); await p.goBack(); await p.waitForSelector('.now')
+    await p.click('.now .go'); await p.waitForURL(/books\/\d/); await calm(p); await p.click('.bar a'); await p.waitForSelector('.now')
+    if (await p.locator('.more').count()) { await p.click('.more'); const n = await p.locator('#all button').count(); await p.locator('#all button').last().click(); assert.ok(n > 6 && !await p.locator('#all').isVisible()); await p.click('.now .go'); await p.waitForURL(/books\/\d/); await p.goBack(); await p.waitForSelector('.now') }
     for (let i = 0; i < await p.locator('.row button:not(.more)').count(); i++) {
       await p.locator('.row button').nth(i).click(); const name = await text(p, '.row [aria-pressed=true] strong')
       assert.equal(await text(p, '.now h2'), name); await p.click('.now .go'); await calm(p); assert.ok((await p.title()).includes(name)); await p.goBack(); await p.waitForSelector('.now')
@@ -183,6 +183,52 @@ const cases = {
     await p.click('#say'); await p.waitForSelector('form.review'); await p.click('label[for=s4]'); await p.click('form.review .go'); await p.waitForFunction(() => document.querySelector('.say').textContent.length > 0)
     const t = await text(p, '.say'); assert.match(t, /[가-힣]/, '우리말로 알린다: ' + t)
   }],
+  '주소 옮기기: 책 폴더의 쪽지에 표지가 있고, 사람은 읽는 화면으로 간다': [PC, async (p) => {
+    const url = `${SITE}books/${id}/`, html = await (await fetch(url)).text(), og = (k) => new RegExp(`<meta property="og:${k}" content="([^"]+)"`).exec(html)?.[1]
+    await open(p); assert.equal(p.url(), url, '읽는 동안 주소가 책 폴더로 바뀌어 있다'); assert.ok((await p.title()).startsWith(og('title'))); assert.ok(og('url').endsWith(`/books/${id}/`) && og('image') === og('url') + 'card.jpg')
+    assert.equal((await fetch(url + 'card.jpg')).headers.get('content-type'), 'image/jpeg'); await press(p, 'ArrowRight'); await press(p, 'ArrowRight'); await p.reload(); await ready(p); assert.equal(p.url(), url); assert.equal(await page(p), 3, '새로 고쳐도 읽던 쪽')
+    await p.click('.bar a'); await p.waitForSelector('.now'); assert.equal(p.url(), SITE)
+  }],
+  '듣기: 지금 쪽부터 읽고, 쪽이 따라 넘어가고, 넘기면 소리도 간다': [PC, async (p) => {
+    const spy = () => p.addInitScript(() => { const A = Audio; window.Audio = function () { return (window.sound = new A()) } }); await spy(); await open(p)
+    if (!await p.waitForSelector('#play:not([hidden])', { timeout: 3000 }).catch(() => 0)) return '이 편에는 소리가 없음'
+    const at = () => p.evaluate(() => { const v = document.getElementById('view').getBoundingClientRect(), e = document.querySelector('.lit'); return { t: sound.currentTime, on: !sound.paused, src: sound.src.split('/').pop().slice(0, 2), seen: [...e.getClientRects()].some((r) => r.right > v.left + 1 && r.left < v.right - 1), text: e.textContent.slice(0, 12) } })
+    const sounding = async (was) => { await p.waitForFunction((was) => !sound.paused && !sound.seeking && sound.currentTime > was + .3, was); await calm(p); await p.waitForTimeout(600); await calm(p) }
+    await p.click('#play'); await sounding(0); let s = await at(); assert.equal(await page(p), 2, '표지에서 누르면 1장부터'); assert.ok(s.src === '01' && s.seen); assert.equal(await text(p, '#play span'), '멈춤')
+    await p.evaluate(async (id) => { const t = await (await fetch(`books/${id}/audio.json`)).json(); sound.currentTime = t.chapters[0].starts[1] - .4 }, id); await p.waitForFunction(() => document.getElementById('num').value === '3'); await p.waitForTimeout(500); s = await at(); assert.ok(s.seen && s.on, '제목을 읽고 나면 글이 있는 쪽으로')
+    await press(p, 'ArrowRight'); await press(p, 'ArrowRight'); await sounding(s.t); const far = await at(); assert.equal(await page(p), 5); assert.ok(far.seen && far.t > s.t + 5, '넘긴 쪽부터 읽는다')
+    await p.click('#play'); assert.equal((await at()).on, false); await p.waitForTimeout(700); assert.equal(await page(p), 5); await p.click('#play'); await sounding(far.t); assert.ok((await at()).t < far.t + 8, '멈췄던 곳부터')
+    await p.click('button[popovertarget=toc]'); await p.locator('#toc button').nth(3).click(); await calm(p); await sounding(0); s = await at(); assert.ok(s.src === '04' && s.seen, '목차로 옮겨도 따라간다')
+    await p.evaluate(() => { sound.currentTime = sound.duration - 1 }); await p.waitForFunction(() => sound.src.includes('/05.mp3') && sound.currentTime > .3); await calm(p); assert.ok((await at()).seen); assert.equal(await text(p, '#where'), await p.locator('#toc button').nth(4).textContent(), '장이 끝나면 다음 장으로')
+    await p.click('label:has(#night)').catch(() => {}); await p.setViewportSize({ width: 420, height: 800 }); await calm(p); await sounding(0); assert.ok((await at()).seen, '화면이 바뀌어도 읽는 곳이 보인다')
+    await p.click('#say'); await calm(p); assert.equal(await p.evaluate(() => sound.paused), true, '평점 쪽에서는 멈춘다'); await p.click('#play'); await sounding(0); assert.ok((await at()).seen && await p.locator('#say').textContent() === '평점')
+    await p.click('button[popovertarget=toc]'); await p.locator('#toc button').last().click(); await calm(p); await press(p, 'End'); await sounding(0); await p.evaluate(() => { sound.currentTime = sound.duration - .5 }); await p.waitForFunction(() => document.getElementById('say').textContent === '읽던 곳'); await p.waitForSelector('.end h2'); assert.equal(await text(p, '.end h2'), '끝까지 읽으셨습니다', '끝까지 들으면 다 읽은 것')
+  }],
+  '듣기: 폰에서는 메뉴를 열어 누르고, 누르면 글만 남는다': [PHONE, async (p) => {
+    await p.goto(read); await ready(p); if (!await p.waitForSelector('#play:not([hidden])', { timeout: 3000, state: 'attached' }).catch(() => 0)) return '이 편에는 소리가 없음'
+    const v = p.viewportSize(); await p.touchscreen.tap(v.width / 2, v.height / 2); await calm(p); await p.tap('#play'); await gone(p); await p.waitForFunction(() => document.querySelector('.lit')); await p.waitForFunction(() => document.getElementById('num').value === '2')
+    await p.touchscreen.tap(v.width / 2, v.height / 2); await calm(p); assert.equal(await text(p, '#play span'), '멈춤'); await p.tap('#play'); assert.equal(await text(p, '#play span'), '듣기')
+    const over = await p.evaluate(() => { const [a, b] = [document.getElementById('play'), document.getElementById('slide')].map((e) => e.getBoundingClientRect()); return a.right > b.left || document.documentElement.scrollWidth > innerWidth }); assert.equal(over, false)
+  }],
+  '새 편 알림: 켜고, 다시 와도 켜져 있고, 끈다': [PHONE, async (p) => {
+    const sent = []; p.on('request', (r) => { if (r.url().includes('/push/')) sent.push([new URL(r.url()).pathname, JSON.parse(r.postData())]) })
+    await p.addInitScript(() => { // 시험용 브라우저는 알림 회사에 닿지 못하니 그 자리만 흉내 낸다
+      const on = () => ({ endpoint: 'http://localhost:8799/' + localStorage.getItem('bell'), unsubscribe: async () => { localStorage.removeItem('bell'); return true } })
+      Notification.requestPermission = async () => localStorage.getItem('deny') ? 'denied' : 'granted'
+      PushManager.prototype.subscribe = async (o) => { if (o.applicationServerKey.length !== 87) throw new Error('열쇠'); localStorage.setItem('bell', crypto.randomUUID()); return on() }
+      PushManager.prototype.getSubscription = async () => localStorage.getItem('bell') ? on() : null
+    })
+    await p.goto(SITE); await p.waitForSelector('.now'); assert.equal(await text(p, '.bell'), '새 편 알림'); await p.evaluate(() => localStorage.setItem('deny', 1)); await p.tap('.bell'); assert.match(await text(p, '#toast'), /막혀 있습니다/); assert.equal(sent.length, 0)
+    await p.evaluate(() => localStorage.removeItem('deny')); await p.tap('.bell'); await p.waitForSelector('.bell[aria-pressed=true]'); assert.match(await text(p, '#toast'), /알려 드리겠습니다/); assert.equal(sent[0][0], '/push/on'); assert.match(sent[0][1].seen, /^\d{4}w\d\d$/)
+    await p.reload(); await p.waitForSelector('.bell[aria-pressed=true]'); await p.tap('.bell'); await p.waitForSelector('.bell[aria-pressed=false]'); await p.waitForFunction(() => document.getElementById('toast')?.textContent.includes('껐습니다')); assert.deepEqual(sent[1], ['/push/off', { endpoint: sent[0][1].endpoint }])
+  }],
+  '새 편 알림: 못 받는 브라우저에는 방법을 알려 준다': [PHONE, async (p) => {
+    await p.addInitScript(() => { delete window.PushManager }); await p.goto(SITE); await p.waitForSelector('.now'); await p.tap('.bell'); assert.match(await text(p, '#toast'), /홈 화면에 추가/); await p.tap('#toast'); assert.equal(await p.locator('#toast').count(), 0)
+  }],
+  '홈 화면 앱: 설명서와 아이콘이 맞는다': [PHONE, async (p, ctx) => {
+    await p.goto(SITE); const cdp = await ctx.newCDPSession(p), m = await cdp.send('Page.getAppManifest'), { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors')
+    assert.deepEqual(m.errors, []); assert.equal(JSON.parse(m.data).display, 'fullscreen'); assert.deepEqual(installabilityErrors.filter((e) => e.errorId !== 'in-incognito'), [])
+  }],
   '서버 주소가 없을 때(배포 전): 알림만 나온다': [PC, async (p) => {
     await p.route('**/books/index.json', async (r) => { const d = await (await r.fetch()).json(); d.api = ''; await r.fulfill({ json: d }) })
     await p.goto(SITE); await p.waitForSelector('.now'); await open(p); await p.click('#say'); await p.waitForSelector('.end .free'); assert.equal(await p.locator('form.review').count(), 0)
@@ -202,8 +248,8 @@ const cases = {
   }],
   '전체 화면: 읽기를 누르면 바로, 가운데로 메뉴, 나가기, 뒤로': [PHONE, async (p) => {
     const at = () => p.evaluate(() => [Boolean(document.fullscreenElement), document.body.className]), tap = async (x) => { const v = p.viewportSize(); await p.touchscreen.tap(v.width * x, v.height / 2); await calm(p) }
-    await p.goto(SITE); await p.waitForSelector('.now'); await p.tap('.now .go'); await ready(p); assert.ok(p.url().includes('read.html?b=')); assert.deepEqual(await at(), [true, 'reader full']); await gone(p)
-    await tap(0.9); await tap(0.9); await tap(0.1); assert.equal(await page(p), 2); assert.equal(await p.locator('#hint').isVisible(), false)
+    await p.goto(SITE); await p.waitForSelector('.now'); await p.tap('.now .go'); await ready(p); assert.ok(p.url().endsWith(`/books/${id}/`)); assert.deepEqual(await at(), [true, 'reader full']); await gone(p)
+    await tap(0.9); await tap(0.9); await tap(0.1); assert.equal(await page(p), 2); assert.equal(await p.locator('#toast').count(), 0)
     await tap(0.5); assert.ok(await p.locator('.bar').isVisible() && await p.locator('.progress').isVisible()); assert.equal(await page(p), 2, '메뉴는 글 위에 떠서 쪽이 안 바뀐다'); await tap(0.5); assert.deepEqual(await at(), [true, 'reader full'])
     await tap(0.5); await p.tap('button[popovertarget=toc]'); await p.locator('#toc button').nth(4).tap(); await calm(p); const deep = await page(p); assert.ok(deep > 20); await gone(p)
     await tap(0.5); await p.tap('#say'); await calm(p); assert.equal(await text(p, '#say'), '읽던 곳'); assert.ok(await p.locator('#say').isVisible()); await p.tap('#say'); await calm(p); assert.equal(await page(p), deep); await gone(p)
@@ -217,7 +263,7 @@ const cases = {
     const was = await count(p); assert.match(was, /^6 /); await p.reload(); await ready(p); assert.equal(await count(p), was, '다시 열어도 그 쪽')
   }],
   '전체 화면: 기능이 없는 아이폰은 막대만 걷는다': [PHONE, async (p) => {
-    await p.addInitScript(() => Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => undefined })); await p.goto(SITE); await p.waitForSelector('.now'); await p.tap('.now .go'); await p.waitForURL(/read\.html/); await ready(p)
+    await p.addInitScript(() => Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => undefined })); await p.goto(SITE); await p.waitForSelector('.now'); await p.tap('.now .go'); await p.waitForURL(/books\/\d/); await ready(p)
     assert.equal(await p.evaluate(() => document.body.className), 'reader full'); await p.touchscreen.tap(350, 300); await calm(p); assert.equal(await page(p), 2); await p.tap('#full'); await calm(p); assert.ok(await p.locator('.bar').isVisible())
   }],
   '전체 화면: 화면 다섯 가지 모든 쪽에서 글이 단추에도 안 가린다': [PHONE, async (p) => {
