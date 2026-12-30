@@ -31,6 +31,7 @@ weekly.ask = fake
 out = weekly.plain(['그는 셌다. 눈이 왔다. 끝.'], {'chapters': [{'title': '가'}]}, '')
 weekly.ask = lambda *a, **k: {'edits': [{'ch': 1, 'old': '소림의 도사', 'new': '소림의 승려', 'why': '소림은 불가'}, {'ch': 1, 'old': '밤이었다.', 'new': '밤\n이었다.', 'why': ''}]}
 assert weekly.canon(['소림의 도사가 왔다. 밤이었다.'], {'chapters': [{'title': '가'}]}, '') == ['소림의 승려가 왔다. 밤이었다.']
+assert weekly.agree(['소림의 도사가 왔다. 밤이었다.'], {'chapters': [{'title': '가'}]}, '') == ['소림의 승려가 왔다. 밤이었다.']
 weekly.ask = real
 assert out == ['그는 소리가 날 때까지 셌다. 눈이 왔다. 끝.'], '문단을 늘리는 고침, 다른 장의 고침은 넣지 않는다'
 assert '"눈이 왔다."' not in asked[-1], '조금 걸린 문장은 고치지 않는다'

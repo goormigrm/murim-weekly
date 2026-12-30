@@ -100,6 +100,7 @@ REVIEW = obj(
     rewrite=arr(obj(ch=I, instruction=S)))
 EDITS = obj(edits=arr(obj(ch=I, old=S, new=S)))
 CANON = obj(edits=arr(obj(ch=I, old=S, new=S, why=S)))
+AGREE = obj(facts=arr(S), edits=arr(obj(ch=I, old=S, new=S, why=S)))
 HARD = obj(spots=arr(obj(quote=S, why=S, took=S, level=I)))
 ART = obj(cover_en=S, chapters=arr(obj(n=I, scene_en=S, alt_ko=S), minItems=CHAPTERS, maxItems=CHAPTERS), cover_alt_ko=S, with_sheet=arr(S))
 
@@ -281,7 +282,7 @@ rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇�
         log(f'교정 {n}/{total}곳')
         return out
 
-    chs = step('50_text.json', lambda: plain(step('49_canon.json', lambda: canon(step('49_polish.json', polish), plan, lore)), plan, lore))
+    chs = step('50_text.json', lambda: agree(step('49_plain.json', lambda: plain(step('49_canon.json', lambda: canon(step('49_polish.json', polish), plan, lore)), plan, lore)), plan, lore))
     bad = faults(chs)
     if bad:
         sys.exit('글 점검에 걸림 (build 의 50_text.json 을 고치거나 지우고 다시): ' + '; '.join(bad))
@@ -346,6 +347,25 @@ old 는 본문 그대로, 그 장에 한 번만 나오는 길이로, 한 문단 
 {full(chs, plan)}''', lore, CANON)['edits']
     out = list(chs)
     log(f'정설과 다른 곳 고침 {apply_edits(out, [x for x in e if chr(10) not in x["old"] + x["new"]])}/{len(e)}곳', [x['why'] for x in e])
+    return out
+
+
+def agree(chs, plan, lore):
+    """고친 글을 끝으로 한 번 더 통독한다. 장마다 따로 고치면 앞 장의 날짜, 물건, 아는 것과 어긋나도 모른다. 한 번에 다 보라고 하면 놓치므로 둘로 나눠 읽힌다"""
+    looks = ("때와 수: 며칠째 어느 때인지와 남은 날, 날씨가 바뀐 날, 나이와 햇수, 사람 수, 누가 언제 들어오고 나갔는지. '오늘', '그날', '며칠 만에', '처음' 이 정말 그날이고 그만큼이고 처음인지 하나씩 센다",
+             "물건과 몸과 앎: 물건마다 지금 누구 손에 어디 있는지 장면마다 따라간다(품에 안은 책을 다른 사람이 딴 데서 꺼내 펴지 않는지, 빈손이던 사람이 들고 있지 않은지). 누가 어디를 다쳤고 그 몸으로 되는 일인지, 누가 무엇을 언제 어떻게 알았는지, 이야기의 규칙대로 되는지, 앞에 나온 사실로 나올 수 있는 짐작인지")
+    one = lambda look: ask(f'''아래 소설을 처음부터 끝까지 장면마다 멈춰 가며 읽고 앞뒤가 맞지 않는 곳을 찾아 고쳐라. 이번에는 이것만 본다.
+{look}
+facts 에는 장면 차례대로 위의 것이 바뀔 때마다 한 줄씩, 본문 글귀를 짧게 따서 적는다. 새로 적는 줄이 앞의 줄과 다르면 그것이 고칠 곳이다.
+어긋나 보이는데 괜찮다고 넘기려면 그 까닭이 본문에 적혀 있어야 한다. 적혀 있지 않으면 고친다. 인물의 거짓말, 잘못 아는 것, 뒤에서 까닭이 밝혀지는 단서만 그냥 둔다.
+고치는 길은 가장 짧게. 어긋난 둘 가운데 다른 장에 덜 걸리는 쪽을 바꾸고, 그것을 되받는 문장이 다른 장에 있으면 함께 고친다. 줄거리와 문체는 바꾸지 않는다.
+old 는 본문 그대로, 그 장에 한 번만 나오는 길이로, 한 문단 안에서만. new 는 고친 글이고 줄바꿈을 넣지 않는다. why 는 몇 장의 무엇과 어긋나는지 한 줄. 없으면 비운다.
+
+{full(chs, plan)}''', lore, AGREE)['edits']
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        e = sum(pool.map(one, looks), [])
+    out = list(chs)
+    log(f'앞뒤 안 맞는 곳 고침 {apply_edits(out, [x for x in e if chr(10) not in x["old"] + x["new"]])}/{len(e)}곳', [x['why'] for x in e])
     return out
 
 
