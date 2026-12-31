@@ -19,7 +19,7 @@ const facts = (b) => {
 /** 고른 책은 위에 펼쳐 놓고, 나머지는 모두 아래 책장에 꽂아 둔다. 새 책이 왼쪽이다 */
 let picked = shelf.books[0]
 const scene = el('img.scene', { alt: '', onload() { scene.classList.add('dry'); early() } }), ring = bell()
-const ink = (b, img) => { const at = (b.ink ? `books/${b.id}` : 'ink') + '/ink'; return Object.assign(img, { sizes: '(max-width: 700px) 300px, 70vw', srcset: `${at}-s.webp 800w, ${at}.webp 1600w`, src: at + '.webp' }) }
+const ink = (b, img) => { const at = (b.ink ? `books/${b.id}` : 'ink') + '/ink'; return Object.assign(img, { sizes: '(max-width: 700px) 240px, 70vw', srcset: `${at}-s.webp 800w, ${at}.webp 1600w`, src: at + '.webp' }) }
 /** 첫 화면이 다 뜨면 다른 책의 작은 표지를 미리 받는다. 뽑는 순간 빈 책이 나오지 않게 */
 let early = () => { early = () => {}; for (const b of shelf.books) if (b.cover) new Image().src = `books/${b.id}/small.webp` }
 /** 책등에 손이 닿으면 큰 표지와 수묵화를 받기 시작한다 */
