@@ -54,6 +54,14 @@ const cases = {
     await p.route(/books\/index\.json/, many); await p.reload(); await p.waitForSelector('.now'); assert.equal(await p.locator('.rack button').count(), 40)
     await p.locator('.rack button').last().click(); await p.waitForFunction(() => !document.querySelector('.fly')); assert.ok(await p.evaluate(() => document.querySelector('.rack').scrollLeft > 0 && document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth), '옆으로만 밀린다')
   }],
+  '책장: 느린 인터넷에서도 빈 표지가 날아 나오지 않는다': [PHONE, async (p) => {
+    const small = new Set(); p.on('requestfinished', (r) => /small\.webp/.test(r.url()) && small.add(r.url()))
+    await p.route(/(cover|ink|ink-s)\.webp/, async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue().catch(() => {}) })
+    await p.goto(SITE); await p.waitForSelector('.scene.dry'); const n = await p.locator('.rack button').count(); if (n < 2) return '책이 한 권뿐이라 건너뜀'
+    await p.waitForTimeout(600); assert.equal(small.size, n, '작은 표지를 미리 받아 둔다')
+    await p.locator('.rack button').nth(1).click(); await p.waitForTimeout(300); const under = await p.evaluate(() => [...document.querySelectorAll('.fly .book > img:first-child')].map((i) => getComputedStyle(i).backgroundImage))
+    assert.equal(under.length, 2); for (const u of under) assert.ok(small.has(u.slice(5, -2)), u); await p.screenshot({ path: `${process.argv[2]}/책장_느림.png` })
+  }],
   '책장: 자유 배포와 허락 알림': [PHONE, async (p) => {
     await p.goto(SITE); await p.waitForSelector('.now'); assert.match(await text(p, '.foot'), /팔지 않습니다.*옮겨도 됩니다/); await p.click('.foot button'); assert.ok(await p.locator('#notice').isVisible())
     const t = await text(p, '.foot'); for (const w of ['돈을 받지 않습니다', '저작권을 주장하지 않습니다', '나누어도 됩니다', '허락을 받아']) assert.ok(t.includes(w), w)

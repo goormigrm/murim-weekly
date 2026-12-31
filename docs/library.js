@@ -18,7 +18,12 @@ const facts = (b) => {
 
 /** 고른 책은 위에 펼쳐 놓고, 나머지는 모두 아래 책장에 꽂아 둔다. 새 책이 왼쪽이다 */
 let picked = shelf.books[0]
-const scene = el('img.scene', { alt: '', onload() { scene.classList.add('dry') } }), ring = bell()
+const scene = el('img.scene', { alt: '', onload() { scene.classList.add('dry'); early() } }), ring = bell()
+const ink = (b, img) => { const at = (b.ink ? `books/${b.id}` : 'ink') + '/ink'; return Object.assign(img, { sizes: '(max-width: 700px) 300px, 70vw', srcset: `${at}-s.webp 800w, ${at}.webp 1600w`, src: at + '.webp' }) }
+/** 첫 화면이 다 뜨면 다른 책의 작은 표지를 미리 받는다. 뽑는 순간 빈 책이 나오지 않게 */
+let early = () => { early = () => {}; for (const b of shelf.books) if (b.cover) new Image().src = `books/${b.id}/small.webp` }
+/** 책등에 손이 닿으면 큰 표지와 수묵화를 받기 시작한다 */
+const reach = (b) => { if (b.cover) new Image().src = `books/${b.id}/cover.webp`; ink(b, new Image()) }
 /** 책등. 여섯 자가 넘는 제목은 두 줄로, 두 줄의 길이가 가장 비슷한 띄어쓰기에서 나눈다 */
 const spine = (b) => {
   const cuts = [...b.title.matchAll(/ /g)].map((m) => [b.title.slice(0, m.index), b.title.slice(m.index + 1)]), tall = ([x, y = '']) => Math.max(x.length, y && y.length + 1)
@@ -28,18 +33,16 @@ const spine = (b) => {
   return e
 }
 const slot = (b) => {
-  const e = el('li', {}, el('button', { ariaPressed: b === picked, ariaLabel: `${b.title}, ${b === picked ? '펼쳐 둔 책' : action(b)}`, onclick() { b === picked ? main.querySelector('.go').focus() : pull(b) } }, spine(b), b === picked ? el('small', {}, '펼쳐 둔 책') : null))
+  const e = el('li', {}, el('button', { ariaPressed: b === picked, ariaLabel: `${b.title}, ${b === picked ? '펼쳐 둔 책' : action(b)}`, onpointerenter() { reach(b) }, onclick() { b === picked ? main.querySelector('.go').focus() : pull(b) } }, spine(b), b === picked ? el('small', {}, '펼쳐 둔 책') : null))
   e.style.setProperty('--cloth', b.accent)
   e.style.setProperty('--thick', b.minutes) // 긴 이야기일수록 두껍다
   e.classList.toggle('mark', b !== picked && action(b).startsWith('이어')) // 읽던 책에는 가름끈
   return e
 }
 function show() {
-  const b = picked, href = `read.html?b=${b.id}`, ink = (b.ink ? `books/${b.id}` : 'ink') + '/ink'
-  if (scene.getAttribute('src') !== ink + '.webp') {
-    scene.classList.remove('dry')
-    Object.assign(scene, { sizes: '(max-width: 700px) 300px, 70vw', srcset: `${ink}-s.webp 800w, ${ink}.webp 1600w`, src: ink + '.webp' })
-  }
+  const b = picked, href = `read.html?b=${b.id}`
+  scene.classList.remove('dry')
+  ink(b, scene)
   const row = main.querySelector('.rack')?.scrollLeft
   main.replaceChildren(
     el('section.now', {}, scene,

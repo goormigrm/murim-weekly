@@ -107,6 +107,7 @@ export function cover(b, tag = 'span', small = false) {
   const e = el(tag + '.book.' + (b.cover ? 'art' : 'ink'), {},
     el('img', { loading: small ? 'lazy' : 'eager', src: small ? src.replace('ink/', 'ink/s/').replace('cover.', 'small.') : src, alt: b.cover ? b.coverAlt : '', decoding: 'async' }),
     el('span.title', {}, b.title), b.id === GUEST ? el('img.seal', { src: 'icon.svg', alt: '' }) : el('span.seal', { ariaHidden: 'true' }, '주간', el('br'), '강호'))
+  if (b.cover && !small) e.firstChild.style.background = `url(books/${b.id}/small.webp) 50% 100% / cover` // 큰 그림이 올 때까지 작은 표지가 보인다
   const long = Math.max(...b.title.split(' ').map((w) => w.length)), all = b.title.length
   e.style.setProperty('--fit', Math.min(38, 150 / Math.max(long, all > 6 ? all / 2 + 1 : all)) + 'cqw')
   return e
