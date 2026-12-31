@@ -54,6 +54,19 @@ const cases = {
     await p.route(/books\/index\.json/, many); await p.reload(); await p.waitForSelector('.now'); assert.equal(await p.locator('.rack button').count(), 40)
     await p.locator('.rack button').last().click(); await p.waitForFunction(() => !document.querySelector('.fly')); assert.ok(await p.evaluate(() => document.querySelector('.rack').scrollLeft > 0 && document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth), '옆으로만 밀린다')
   }],
+  '책장: 열 권이 넘으면 밀어서 본다, 읽던 책은 처음부터 보인다': [PHONE, async (p, ctx) => {
+    const many = (r) => r.fetch().then((x) => x.json()).then((j) => r.fulfill({ json: { ...j, books: Array.from({ length: 14 }, (_, i) => ({ ...j.books[i % j.books.length], ...(i >= j.books.length && { id: '1999w' + (10 + i), cover: false, ink: false }) })) } })), rack = (q) => q.evaluate(() => { const r = document.querySelector('.rack'); return [r.scrollLeft, ['left', 'right'].map((c) => getComputedStyle(r.querySelector('.' + c)).visibility).join()] })
+    await p.goto(SITE); await p.waitForSelector('.now'); assert.equal((await rack(p))[1], 'hidden,hidden', '다 보이면 화살표가 없다')
+    await p.route(/books\/index\.json/, many); await p.reload(); await p.waitForSelector('.now'); assert.deepEqual(await rack(p), [0, 'hidden,visible'])
+    const y = PHONE.viewport.height - 80, w = PHONE.viewport.width, cdp = await ctx.newCDPSession(p), touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] }), title = await text(p, '.now h2')
+    await touch('touchStart', w - 12); for (let x = w - 24; x > 80; x -= 12) { await touch('touchMove', x); await p.waitForTimeout(16) } await touch('touchEnd'); await p.waitForTimeout(700)
+    const [x, arrows] = await rack(p); assert.ok(x > 150, `화살표 위에서 밀어도 밀린다 ${x}`); assert.equal(arrows, 'visible,visible'); assert.equal(await text(p, '.now h2'), title, '밀다가 책이 뽑히지 않는다')
+    await p.evaluate(() => localStorage.setItem('murim:pos:1999w21', JSON.stringify({ page: 5, pct: 9 }))); await p.reload(); await p.waitForSelector('.now')
+    assert.ok(await p.evaluate(() => { const m = document.querySelector('.mark').getBoundingClientRect(); return m.left > 44 && m.right < innerWidth - 44 }), '읽던 책이 보인다')
+    const c = await ctx.browser().newContext(PC), q = await c.newPage(); await q.route(/books\/index\.json/, many); await q.goto(SITE); await q.waitForSelector('.now'); const { width, height } = PC.viewport
+    await q.mouse.click(width - 20, height - 90); await q.waitForFunction(() => { const r = document.querySelector('.rack'); return r.scrollLeft + r.clientWidth > r.scrollWidth - 2 }); await q.waitForFunction(() => getComputedStyle(document.querySelector('.right')).visibility === 'hidden')
+    await q.mouse.click(20, height - 90); await q.waitForFunction(() => document.querySelector('.rack').scrollLeft < 2); await c.close()
+  }],
   '책장: 느린 인터넷에서도 빈 표지가 날아 나오지 않는다': [PHONE, async (p) => {
     const small = new Set(); p.on('requestfinished', (r) => /small\.webp/.test(r.url()) && small.add(r.url()))
     await p.route(/(cover|ink|ink-s)\.webp/, async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue().catch(() => {}) })

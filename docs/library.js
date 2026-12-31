@@ -33,6 +33,14 @@ function coming() {
   const next = new Date(last < Date.parse('2027-01-02') ? last + day : last + (7 - (new Date(last).getUTCDay() + 1) % 7) * day), left = (next - today) / day
   return left < 0 ? '곧' : left === 0 ? '오늘' : left === 1 ? '내일' : `${next.getUTCMonth() + 1}월 ${next.getUTCDate()}일`
 }
+/** 책장 끝의 화살표. 그쪽에 책이 더 있을 때만 보이고, 누르면 한 화면쯤 밀린다. 글쇠로는 책을 차례로 짚으면 되므로 읽어 주지 않는다 */
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+const more = (way) => el(way < 0 ? 'li.more.left' : 'li.more.right', { ariaHidden: 'true', onclick(e) { const r = e.currentTarget.parentNode; r.scrollBy({ left: way * r.clientWidth * .75, behavior: calm.matches ? 'auto' : 'smooth' }) } })
+function edges() {
+  const r = main.querySelector('.rack')
+  r.classList.toggle('before', r.scrollLeft > 4)
+  r.classList.toggle('after', r.scrollLeft + r.clientWidth < r.scrollWidth - 4)
+}
 function show() {
   const b = picked, href = `read.html?b=${b.id}`
   scene.classList.remove('dry')
@@ -45,8 +53,9 @@ function show() {
         el('h2', {}, b.title),
         el('p.blurb', {}, b.blurb.replace(/([.?!]["'”’]?) +/g, '$1\n')),
         el('div.start', {}, el('a.go', { href }, action(b)), ring, el('p.facts', {}, ...facts(b))))),
-    el('ul.rack', { ariaLabel: '책장', onwheel(e) { this.scrollLeft += e.deltaY } }, el('li.next', {}, `${coming()} 새 책`), ...shelf.books.map(slot), shelf.books.length > 1 ? el('li.hint', { ariaHidden: 'true' }, '뽑아 보세요') : null))
+    el('ul.rack', { ariaLabel: '책장', onscroll: edges, onwheel(e) { this.scrollLeft += e.deltaY } }, more(-1), el('li.next', {}, `${coming()} 새 책`), ...shelf.books.map(slot), shelf.books.length > 1 ? el('li.hint', { ariaHidden: 'true' }, '뽑아 보세요') : null, more(1)))
   main.querySelector('.rack').scrollLeft = row ?? 0
+  edges()
 }
 
 /** 책을 뽑는다: 고른 책은 책장에서 올라오며 커지고, 보던 책은 거꾸로 제자리에 꽂힌다 */
@@ -58,7 +67,7 @@ function pull(b) {
   picked = b
   show()
   main.querySelector('.go').focus({ preventScroll: true })
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (calm.matches) return
   const front = main.querySelector('.cover .book'), hole = at(old)
   front.style.visibility = hole.style.visibility = 'hidden'
   const flights = [fly(old, from, hole.getBoundingClientRect(), true), fly(b, front.getBoundingClientRect(), out)]
@@ -77,6 +86,10 @@ function fly(b, face, edge, back) {
 }
 if (picked) {
   show()
+  addEventListener('resize', edges)
+  // 읽던 책이 책장 저쪽에 있으면 그 책이 보이게 밀어 둔다
+  const r = main.querySelector('.rack'), mine = r.querySelector('.mark')
+  if (mine && mine.offsetLeft + mine.offsetWidth > r.clientWidth - 44) r.scrollLeft = mine.offsetLeft - r.clientWidth / 2
   call('/stats').then((s) => { stats = s; main.querySelector('.facts').replaceChildren(...facts(picked)) }).catch(() => {})
 } else main.replaceChildren(el('p.note', {}, '첫 이야기를 쓰는 중입니다.'))
 // 폰, 패드: 읽기를 누르면 전체 화면으로 연다. 다른 주소로 넘어가면 전체 화면이 풀리므로 이 자리에서 읽는 화면으로 갈아 끼운다
