@@ -1,4 +1,4 @@
-"""표지 1장 + 장 그림 10장. 그래픽카드 서버의 ComfyUI(FLUX.2 klein 4B, Apache 2.0)로 그린다.
+"""표지 1장 + 장 그림 10장 + 첫 화면에 깔리는 수묵화 1장. 그래픽카드 서버의 ComfyUI(FLUX.2 klein 4B, Apache 2.0)로 그린다.
 
 그림마다 네 장을 그리고, Claude 가 직접 보고 하나를 고른다. 넷 다 못 쓰면 지시문을 고쳐 한 번 더 그린다.
 서버는 .gpu 한 줄(<ssh 이름>:<폴더>)에 적는다. 그 폴더의 comfy.sh 가 노는 카드에만 띄우고, 노는 카드가 없으면 그림을 미룬다.
@@ -14,6 +14,13 @@ STYLE = ('Style: cover art of a premium wuxia fantasy novel, painted by a master
          'Not a photograph, not resembling any real person. Chinese Ming dynasty clothing, hair and architecture unless the scene says otherwise, never Japanese, never modern. ')
 RULES = STYLE + ('Drifting mist and floating particles. Vertical book illustration, one clear focal point in the lower two thirds, the upper third is calm and almost empty for a title. '
                  'No text, no letters, no calligraphy, no seal, no signature, no frame, no border.')
+
+# 첫 화면 오른쪽에 깔리는 수묵화. 왼쪽 절반은 글이 놓이니 비우고, 사람은 얼굴 없이 먹 그림자로만(선으로 그리면 딱딱하고 옷이 요즘 옷이 된다)
+INK = ('Traditional East Asian ink wash landscape painting (shuimohua) by a great old master, only black ink on plain pure white paper, strictly monochrome, no color at all. '
+       'Wet ink bleeding into the paper, rich range from pale grey washes to deep black accents, bold dry-brush strokes with visible bristle texture, splashed ink, soft mist left as bare paper. Loose spontaneous freehand xieyi brushwork, very wet. '
+       'Any person is only a tiny distant black ink silhouette in a long ancient robe, dabbed in four or five brushstrokes, no face, no outline, no details. '
+       'Wide horizontal composition: the whole left half is empty white paper with only the faintest mist, all the weight sits in the right half. '
+       '{} No text, no letters, no calligraphy, no seal, no signature, no frame, no border, no red sun, not a photograph, not a digital vector illustration.')
 
 
 def call(url, data=None, ctype='application/json'):
@@ -121,10 +128,46 @@ def hero_sheet(art, plan, ask):
     return sheet
 
 
+LIFT = '''
+import sys
+from PIL import Image
+g = Image.open(sys.argv[1]).convert('L')
+for name, w in (('ink', 1600), ('ink-s', 800)):
+    a = g.resize((w, round(g.height * w / g.width)), Image.LANCZOS).point(lambda v: max(0, min(255, round((246 - v) * 255 / 240))))
+    im = Image.new('RGB', a.size, '#1c1614')
+    im.putalpha(a)
+    im.save(f'{sys.argv[2]}/{name}.webp', quality=40, alpha_quality=60, method=6)
+'''
+
+
+def lift(png, out):
+    """흰 종이에 그린 먹 그림에서 먹만 들어 올린다(바탕은 투명). ink.webp 와 폰에서 쓰는 작은 ink-s.webp. Pillow 는 .venv 에만 있다"""
+    subprocess.run([ROOT / '.venv/bin/python', '-c', LIFT, str(png), str(out)], check=True)
+
+
+def scene(art, out, spec, ask):
+    """첫 화면 수묵화. 없어도 공통 풍경(docs/ink/ink.webp)이 깔리므로 실패해도 넘어간다"""
+    if (out / 'ink.webp').exists() or not spec.get('ink_en'):
+        return
+    if not (art / f'ink_{TRIES}.png').exists():
+        render({'ink': INK.format(spec['ink_en'])}, art, size=(1600, 1008))
+    files = ', '.join(str(art / f'ink_{i}.png') for i in range(1, TRIES + 1))
+    best = ask(f'''소설 첫 화면에 크게 깔릴 수묵화 후보를 Read 로 모두 열어 보고 가장 좋은 번호(1~{TRIES})를 골라라. name 은 ink.
+지시문: {spec['ink_en']}
+떨어뜨릴 것: 왼쪽 절반이 비지 않은 것, 색이 있는 것, 글자나 낙관, 얼굴이 보이거나 만화처럼 선으로 그린 사람, 지시문보다 많은 사람, 몸이 이상한 짐승. 먹의 짙고 옅음이 깊고 한눈에 이 이야기만의 장면인 것을 높이 친다. 모두 못 쓰면 0.
+{files}''', EDITOR, PICKS, tools='Read')['picks'][0]['best']
+    if 1 <= best <= TRIES:
+        lift(art / f'ink_{best}.png', out)
+
+
 def draw(build, out, plan, spec, ask):
     art = build / 'art'
     art.mkdir(exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
+    try:
+        scene(art, out, spec, ask)
+    except (Exception, SystemExit) as e:
+        print('첫 화면 수묵화를 못 그림:', e, flush=True)
     want = {'cover': spec['cover_en'], **{f'{c["n"]:02}': c['scene_en'] for c in spec['chapters']}}
     full = lambda p: f'{p} {plan["art_style_en"]} {RULES}'
     for again in (False, True):

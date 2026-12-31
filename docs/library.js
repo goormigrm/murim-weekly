@@ -1,4 +1,4 @@
-import { app, bell, call, cover, el, FREE, GUEST, shelf, store, tell } from './shared.js'
+import { app, bell, call, cover, el, FREE, shelf, store, tell } from './shared.js'
 
 const main = document.getElementById('shelf')
 
@@ -16,27 +16,71 @@ const facts = (b) => {
     .filter(Boolean).map((t) => el('span', {}, t))
 }
 
-/** 고른 책 한 권을 펼쳐 놓는다. 지난 책은 지우지 않고 아래에 꽂아 두며, 누르면 그 책으로 바뀐다 */
-const RECENT = 6 // 이보다 많으면 '모두 보기'로 서가를 편다
-const all = document.getElementById('all')
+/** 고른 책은 위에 펼쳐 놓고, 나머지는 모두 아래 책장에 꽂아 둔다. 새 책이 왼쪽이다 */
 let picked = shelf.books[0]
-const scene = document.querySelector('.scene'), ring = bell()
-const spine = (b) => el('li', {}, el('button', { ariaPressed: b === picked, onclick() { all.hidePopover(); picked = b; show(); main.querySelector('.go').focus() } },
-  cover(b, 'span', true), el('span', {}, el('strong', {}, b.title), el('small', {}, action(b)))))
+const scene = el('img.scene', { alt: '', onload() { scene.classList.add('dry') } }), ring = bell()
+/** 책등. 여섯 자가 넘는 제목은 두 줄로, 두 줄의 길이가 가장 비슷한 띄어쓰기에서 나눈다 */
+const spine = (b) => {
+  const cuts = [...b.title.matchAll(/ /g)].map((m) => [b.title.slice(0, m.index), b.title.slice(m.index + 1)]), tall = ([x, y = '']) => Math.max(x.length, y && y.length + 1)
+  const lines = b.title.length > 6 && cuts.length ? cuts.reduce((a, c) => tall(c) < tall(a) ? c : a) : [b.title]
+  const e = el('span.spine', {}, el('strong', {}, ...lines.map((l) => el('i', {}, l))))
+  e.style.setProperty('--long', tall(lines) * .82 + .2)
+  return e
+}
+const slot = (b) => {
+  const e = el('li', {}, el('button', { ariaPressed: b === picked, ariaLabel: `${b.title}, ${b === picked ? '펼쳐 둔 책' : action(b)}`, onclick() { b === picked ? main.querySelector('.go').focus() : pull(b) } }, spine(b), b === picked ? el('small', {}, '펼쳐 둔 책') : null))
+  e.style.setProperty('--cloth', b.accent)
+  e.style.setProperty('--thick', b.minutes) // 긴 이야기일수록 두껍다
+  e.classList.toggle('mark', b !== picked && action(b).startsWith('이어')) // 읽던 책에는 가름끈
+  return e
+}
 function show() {
-  const b = picked, href = `read.html?b=${b.id}`, n = shelf.books.length
-  const land = `ink/${b.id === GUEST ? 'hero' : 'road'}`
-  if (scene.getAttribute('src') !== land + '.webp') Object.assign(scene, { srcset: `${land}-1000.webp 1000w, ${land}.webp 1800w`, src: land + '.webp' })
+  const b = picked, href = `read.html?b=${b.id}`, ink = (b.ink ? `books/${b.id}` : 'ink') + '/ink'
+  if (scene.getAttribute('src') !== ink + '.webp') {
+    scene.classList.remove('dry')
+    Object.assign(scene, { sizes: '(max-width: 700px) 300px, 70vw', srcset: `${ink}-s.webp 800w, ${ink}.webp 1600w`, src: ink + '.webp' })
+  }
+  const row = main.querySelector('.rack')?.scrollLeft
   main.replaceChildren(
-    el('section.now', {},
+    el('section.now', {}, scene,
       el('a.cover', { href, ariaLabel: `${b.title} 읽기` }, cover(b)),
       el('div.about', {},
         el('h2', {}, b.title),
         el('p.blurb', {}, b.blurb.replace(/([.?!]["'”’]?) +/g, '$1\n')),
         el('div.start', {}, el('a.go', { href }, action(b)), ring, el('p.facts', {}, ...facts(b))))),
-    ...(n > 1 ? [el('ul.row', { ariaLabel: '모든 이야기' }, ...shelf.books.slice(0, RECENT).map(spine),
-      n > RECENT ? el('li', {}, el('button.more', { popoverTargetElement: all }, '모두 보기', el('small', {}, `${n}편`))) : null)] : []))
-  all.replaceChildren(el('h2', {}, '모든 이야기'), el('ul', {}, ...shelf.books.map(spine)))
+    el('ul.rack', { ariaLabel: '책장', onwheel(e) { this.scrollLeft += e.deltaY } }, ...shelf.books.map(slot), shelf.books.length > 1 ? el('li.hint', { ariaHidden: 'true' }, '뽑아 보세요') : null))
+  main.querySelector('.rack').scrollLeft = row ?? 0
+}
+
+/** 책을 뽑는다: 고른 책은 책장에서 나오며 돌아서 표지가 되고, 보던 책은 거꾸로 제자리에 꽂힌다 */
+let land = () => {}
+function pull(b) {
+  land()
+  const old = picked, from = main.querySelector('.cover .book').getBoundingClientRect(), at = (x) => main.querySelectorAll('.rack .spine')[shelf.books.indexOf(x)]
+  const out = at(b).getBoundingClientRect()
+  picked = b
+  show()
+  main.querySelector('.go').focus({ preventScroll: true })
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const front = main.querySelector('.cover .book'), hole = at(old)
+  front.style.visibility = hole.style.visibility = 'hidden'
+  const flights = [fly(old, from, hole.getBoundingClientRect(), true), fly(b, front.getBoundingClientRect(), out)]
+  land = () => { land = () => {}; flights.forEach((f) => f.box.remove()); front.style.visibility = hole.style.visibility = '' }
+  const mine = land
+  Promise.allSettled(flights.map((f) => f.run.finished)).then(() => { if (land === mine) mine() })
+}
+/** 표지와 책등 두 면을 붙인 책 하나를 표지 자리(face)와 책장 자리(edge) 사이로 움직인다 */
+function fly(b, face, edge, back) {
+  const side = spine(b), box = el('div.fly', { ariaHidden: 'true' }, cover(b), side), k = edge.height / face.height
+  Object.assign(box.style, { left: face.left + 'px', top: face.top + 'px', width: face.width + 'px', height: face.height + 'px' })
+  Object.assign(side.style, { width: edge.width + 'px', height: edge.height + 'px', left: -edge.width + 'px', transform: `rotateY(-90deg) scale(${1 / k})` })
+  box.style.setProperty('--cloth', b.accent)
+  box.style.setProperty('--book', edge.height + 'px')
+  document.body.append(box)
+  const pose = (x, y, s, turn) => ({ transform: `translate(${x}px, ${y}px) perspective(1600px) scale(${s}) rotateY(${turn}deg)` })
+  const x = edge.right - face.left, y = edge.top - face.top
+  const steps = [pose(x, y, k, 90), { ...pose(x, y - edge.height * .45, k * 1.12, 82), offset: .3 }, pose(0, 0, 1, 0)]
+  return { box, run: box.animate(steps, { duration: 720, easing: 'cubic-bezier(.45, .05, .2, 1)', direction: back ? 'reverse' : 'normal', fill: 'both' }) }
 }
 if (picked) {
   show()

@@ -44,7 +44,7 @@ def build():
     titles = ''.join(b['title'] for b in books)
     full = {b['id']: json.loads((DOCS / f'books/{b["id"]}/book.json').read_text()) for b in books}
     subset(DOCS / 'fonts', {
-        'text': ASCII + ''.join(b['blurb'] + b.get('note', '') + b['logline'] for b in books) + '“”‘’…',
+        'text': ASCII + ''.join(b['blurb'] + b.get('note', '') + b['logline'] for b in books) + ''.join(re.findall(r"'(?:펼쳐|뽑아)[^']*'", code)) + '“”‘’…',
         'bold': ASCII + titles + (DOCS / 'index.html').read_text() + ''.join(re.findall(r"el\('h3[^\n]*", code)),
         'brush': titles + heads + '0123456789',
         'ui': ASCII + code + titles + ''.join(b.get('note', '') for b in books) + ''.join(c['title'] for d in full.values() for c in d['chapters'])})

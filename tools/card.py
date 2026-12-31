@@ -86,7 +86,7 @@ def build():
         if b.get('cover') and not (d / 'card.jpg').exists():
             draw(d / 'card.jpg', b['title'], '주간강호 · AI 무협 소설', d / 'cover.webp', 520, 610)
     if not (DOCS / 'card.jpg').exists():
-        draw(DOCS / 'card.jpg', '주간강호', '매주 토요일, 한 시간 AI 무협 한 편', DOCS / 'ink/road.webp', 1120, 560)
+        draw(DOCS / 'card.jpg', '주간강호', '매주 토요일, 한 시간 AI 무협 한 편', DOCS / 'ink/ink.webp', 1120, 560)
 
 
 if __name__ == '__main__':

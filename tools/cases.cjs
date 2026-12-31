@@ -31,11 +31,28 @@ const cases = {
     await p.goto(SITE); await p.waitForSelector('.now')
     await p.click('.now .cover'); await p.waitForURL(/books\/\d/); await p.goBack(); await p.waitForSelector('.now')
     await p.click('.now .go'); await p.waitForURL(/books\/\d/); await calm(p); await p.click('.bar a'); await p.waitForSelector('.now')
-    if (await p.locator('.more').count()) { await p.click('.more'); const n = await p.locator('#all button').count(); await p.locator('#all button').last().click(); assert.ok(n > 6 && !await p.locator('#all').isVisible()); await p.click('.now .go'); await p.waitForURL(/books\/\d/); await p.goBack(); await p.waitForSelector('.now') }
-    for (let i = 0; i < await p.locator('.row button:not(.more)').count(); i++) {
-      await p.locator('.row button').nth(i).click(); const name = await text(p, '.row [aria-pressed=true] strong')
-      assert.equal(await text(p, '.now h2'), name); await p.click('.now .go'); await calm(p); assert.ok((await p.title()).includes(name)); await p.goBack(); await p.waitForSelector('.now')
+    for (let i = 0; i < await p.locator('.rack button').count(); i++) {
+      const name = (await p.locator('.rack button').nth(i).getAttribute('aria-label')).split(',')[0]; await p.locator('.rack button').nth(i).click()
+      assert.equal(await text(p, '.now h2'), name); await p.click('.now .go'); await p.waitForURL(/books\/\d/); await calm(p); assert.ok((await p.title()).includes(name)); await p.goBack(); await p.waitForSelector('.now')
     }
+  }],
+  '책장: 책을 뽑으면 표지가 되고 보던 책은 꽂힌다, 빨리 눌러도': [PC, async (p) => {
+    await p.goto(SITE); await p.waitForSelector('.now'); const n = await p.locator('.rack button').count(); if (n < 2) return '책이 한 권뿐이라 건너뜀'
+    const out = () => p.evaluate(() => [...document.querySelectorAll('.rack button')].map((b) => getComputedStyle(b.querySelector('.spine')).visibility === 'hidden')), landed = () => p.waitForFunction(() => !document.querySelector('.fly'))
+    assert.deepEqual(await out(), Array.from({ length: n }, (_, i) => i === 0), '처음에는 새 책만 나와 있다')
+    await p.locator('.rack button').nth(1).click(); assert.equal(await p.locator('.fly').count(), 2, '나오는 책과 들어가는 책'); await landed()
+    assert.deepEqual(await out(), Array.from({ length: n }, (_, i) => i === 1)); assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.now .cover .book')).visibility), 'visible')
+    for (const k of [0, n - 1, 1, 0]) await p.locator('.rack button').nth(k).click({ force: true }); assert.ok(await p.locator('.fly').count() <= 2); await landed()
+    assert.deepEqual(await out(), Array.from({ length: n }, (_, i) => i === 0)); assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.now .cover .book')).visibility), 'visible')
+    await p.locator('.rack button').nth(1).focus(); await p.keyboard.press('Enter'); assert.equal(await p.evaluate(() => document.activeElement.className), 'go', '글쇠로 뽑으면 읽기 단추로'); await landed()
+    await p.emulateMedia({ reducedMotion: 'reduce' }); await p.locator('.rack button').nth(0).click(); assert.equal(await p.locator('.fly').count(), 0, '움직임을 줄인 기기'); await p.screenshot({ path: `${process.argv[2]}/책장.png` })
+  }],
+  '책장: 작품마다 다른 수묵화, 책이 쌓여도 한 화면': [PHONE, async (p) => {
+    const many = async (r) => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, books: Array(40).fill(j.books).flat().slice(0, 40) } }) }
+    await p.goto(SITE); await p.waitForSelector('.scene.dry'); const seen = new Set(), n = await p.locator('.rack button').count()
+    for (let i = 0; i < n; i++) { await p.locator('.rack button').nth(i).click(); await p.waitForSelector('.scene.dry'); seen.add(await p.locator('.scene').getAttribute('src')) } assert.equal(seen.size, n)
+    await p.route(/books\/index\.json/, many); await p.reload(); await p.waitForSelector('.now'); assert.equal(await p.locator('.rack button').count(), 40)
+    await p.locator('.rack button').last().click(); await p.waitForFunction(() => !document.querySelector('.fly')); assert.ok(await p.evaluate(() => document.querySelector('.rack').scrollLeft > 0 && document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth), '옆으로만 밀린다')
   }],
   '책장: 자유 배포와 허락 알림': [PHONE, async (p) => {
     await p.goto(SITE); await p.waitForSelector('.now'); assert.match(await text(p, '.foot'), /팔지 않습니다.*옮겨도 됩니다/); await p.click('.foot button'); assert.ok(await p.locator('#notice').isVisible())
@@ -153,7 +170,7 @@ const cases = {
     const q = await ctx.newPage(); await open(q); assert.equal(await count(q), at); await q.close()
   }],
   '이어 읽기: 책마다 따로': [PC, async (p) => {
-    const other = await p.goto(SITE).then(() => p.waitForSelector('.now')).then(() => p.locator('.row button').nth(1).click({ timeout: 2000 })).then(() => p.locator('.now .go').getAttribute('href')).catch(() => null); if (!other) return '책이 한 권뿐이라 건너뜀'
+    const other = await p.goto(SITE).then(() => p.waitForSelector('.now')).then(() => p.locator('.rack button').nth(1).click({ timeout: 2000 })).then(() => p.locator('.now .go').getAttribute('href')).catch(() => null); if (!other) return '책이 한 권뿐이라 건너뜀'
     await open(p); for (let i = 0; i < 4; i++) await press(p, 'ArrowRight'); await open(p, SITE + other); assert.equal(await page(p), 1); await open(p); assert.equal(await page(p), 5)
   }],
   '다 읽은 뒤: 다시 읽기는 처음부터': [PC, async (p) => {

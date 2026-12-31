@@ -825,5 +825,6 @@
    ]
   }
  ],
- "audio": true
+ "audio": true,
+ "ink": true
 }

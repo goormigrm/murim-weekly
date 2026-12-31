@@ -102,7 +102,7 @@ EDITS = obj(edits=arr(obj(ch=I, old=S, new=S)))
 CANON = obj(edits=arr(obj(ch=I, old=S, new=S, why=S)))
 AGREE = obj(facts=arr(S), edits=arr(obj(ch=I, old=S, new=S, why=S)))
 HARD = obj(spots=arr(obj(quote=S, why=S, took=S, level=I)))
-ART = obj(cover_en=S, chapters=arr(obj(n=I, scene_en=S, alt_ko=S), minItems=CHAPTERS, maxItems=CHAPTERS), cover_alt_ko=S, with_sheet=arr(S))
+ART = obj(cover_en=S, ink_en=S, chapters=arr(obj(n=I, scene_en=S, alt_ko=S), minItems=CHAPTERS, maxItems=CHAPTERS), cover_alt_ko=S, with_sheet=arr(S))
 
 
 def shelf():
@@ -292,6 +292,7 @@ rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇�
 - 칼을 든 사람은 곧은 양날 검 한 자루를 한 손에 들고 칼집은 허리에 있다고 적는다.
 - 낱말을 늘어놓지 말고 이어지는 문장으로 쓴다. 누가 무엇을 하는지 -> 어디인지 -> 눈에 띄는 사물 하나 -> 빛이 어디서 오는지 순서로 네댓 문장.
 - 표지는 무협 단행본 표지처럼. 주인공 한 사람의 가장 센 자세(뒤에서 비치는 빛, 바람에 날리는 옷자락과 머리), 멀리 산이나 누각. 이 이야기에만 있는 사물 하나를 반드시 곁에 둔다.
+- ink_en 은 사이트 첫 화면 오른쪽에 크게 깔리는 가로 수묵화 한 폭. 이 이야기에만 있는 풍경 하나와 큰 것 하나(짐승, 고목, 문, 배 따위)를 산수화처럼 두세 문장으로. 사람은 넣어도 한둘, 콩알만 한 먹 그림자로만. 색, 얼굴, 옷차림, 화풍은 적지 않는다. 뒤에 나올 일은 알려 주지 않는다.
 - 위쪽 3분의 1은 붓글씨 제목이 놓일 자리다. 안개나 빈 하늘로 비운다. 표지는 위쪽 절반이 아무것도 없는 하늘이고 사람은 머리끝까지 아래쪽 절반에 있다고 첫 문장과 끝 문장에 두 번 적는다. 달이나 해가 제목 자리에 오지 않게 한다.
 - 모델이 자주 틀리는 것: 노인은 젊게 나오니 나이를 대여섯 살 올려 적고 깊은 주름과 홀쭉한 볼을 적는다. 탈, 짐승, 괴물은 온몸을 그리면 사람 몸에 짐승 머리가 붙으니 머리나 한 부분만 화면 끝에서 크게 들어오게 한다. 허물, 뼈, 빈 갑옷은 산 것처럼 나오니 찢긴 끝과 텅 빈 속을 적는다. 붉게 물든 손은 피투성이가 되니 살갗 밑에 어리는 빛이라고 적는다. 장갑을 이로 벗는 것처럼 손과 얼굴이 겹치는 동작은 쓰지 않는다.
 - 구도(가까이/멀리, 위에서/아래에서), 때, 날씨를 장마다 다르게 한다. 열 장이 서로 다른 구도여야 한다.
@@ -416,7 +417,7 @@ def publish(book, plan, chs, art, prev_id):
     has = lambda n: (d / n).exists()
     n = sum(map(len, chs))
     meta = {'id': book, 'title': plan['title'], 'logline': plan['logline'], 'blurb': plan['blurb'], 'tags': plan['tags'][:3], 'accent': plan['accent'],
-            'chars': n, 'minutes': round(n / 600), 'date': datetime.date.today().isoformat(), 'cover': has('cover.webp'), 'coverAlt': art['cover_alt_ko']}
+            'chars': n, 'minutes': round(n / 600), 'date': datetime.date.today().isoformat(), 'cover': has('cover.webp'), 'ink': has('ink.webp'), 'coverAlt': art['cover_alt_ko']}
     if prev_id:
         meta['prequel'] = prev_id
     if meta['cover']:  # 서가에 꽂히는 작은 표지
