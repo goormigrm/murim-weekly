@@ -9,7 +9,7 @@
 단계마다 build/<번호>/ 에 저장하고, 다시 돌리면 끝난 단계는 건너뛴다. 어떤 단계를 다시 하려면 그 파일을 지운다.
 글을 쓰는 Claude 는 도구를 모두 끄고 부른다(글만 돌려받음). 표준 라이브러리만 쓴다.
 """
-import base64, concurrent.futures, datetime, fcntl, json, os, random, re, shutil, subprocess, sys, time, urllib.request
+import concurrent.futures, datetime, fcntl, json, os, random, re, shutil, subprocess, sys, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -102,6 +102,7 @@ EDITS = obj(edits=arr(obj(ch=I, old=S, new=S)))
 CANON = obj(edits=arr(obj(ch=I, old=S, new=S, why=S)))
 AGREE = obj(facts=arr(S), edits=arr(obj(ch=I, old=S, new=S, why=S)))
 HARD = obj(spots=arr(obj(quote=S, why=S, took=S, level=I)))
+SO_FAR = obj(parts=arr(S, minItems=CHAPTERS - 1, maxItems=CHAPTERS - 1))
 ART = obj(cover_en=S, ink_en=S, chapters=arr(obj(n=I, scene_en=S, alt_ko=S), minItems=CHAPTERS, maxItems=CHAPTERS), cover_alt_ko=S, with_sheet=arr(S))
 
 
@@ -303,7 +304,29 @@ rewrite: 통째로 다시 써야 할 장만 적고, 무엇을 살리고 무엇�
 설계: {json.dumps({k: plan[k] for k in ('title', 'theme', 'characters', 'places')}, ensure_ascii=False)}
 
 {full(chs, plan)}''', lore, ART))
+    try:  # 없어도 읽을 수 있다
+        step('55_so_far.json', lambda: so_far(chs, plan))
+    except (Exception, SystemExit) as e:
+        log('지난 이야기 없이 냄:', e)
     return plan, chs, art, prev_id
+
+
+def so_far(chs, plan):
+    """읽다 만 책을 며칠 만에 다시 편 사람에게 보여 줄 '지난 이야기'. n 번째는 n장까지 읽은 사람의 것"""
+    rules = f'''- 두세 문장, 90자에서 140자. 지금 누가 어디서 무엇을 하려는지와 그렇게 된 까닭. 그 장 끝에서 벌어진 일이 반드시 들어간다.
+- 그 장까지 드러난 것만 적는다. 뒤에 밝혀지는 것을 말하거나 내비치지 않는다. 본문이 숨겨 둔 것은 숨긴 채로 둔다.
+- 본문의 이름과 호칭을 그대로 쓴다. 처음 읽어도 뜻이 바로 들어오는 짧은 문장, 지난 일로 적는다(-했다). 본문이 "나" 로 말하는 이야기면 여기서도 "나" 로 적는다. 물음, 감탄, 광고 문구로 부풀리지 않는다.'''
+    text = full(chs, plan)
+    first = ask(f'''아래 소설을 읽다가 며칠 만에 다시 편 독자에게 보여 줄 "지난 이야기" 를 쓴다. parts 는 {CHAPTERS - 1}개이고 n 번째는 n장까지 읽은 사람의 것이다.
+{rules}
+
+{text}''', '너는 연재 소설의 지난 이야기를 쓰는 편집자다. 본문에 있는 것만 적는다.', SO_FAR)['parts']
+    return ask(f'''아래 "지난 이야기" 를 본문과 대조해, 본문과 다른 곳(누가, 어디서, 몇, 언제)과 뒤 장의 일을 앞질러 말하거나 내비친 곳을 고쳐 {CHAPTERS - 1}개를 모두 다시 내라. 맞는 것은 그대로 둔다.
+{rules}
+
+지난 이야기: {json.dumps(first, ensure_ascii=False)}
+
+{text}''', '너는 사실 확인만 하는 꼼꼼한 교열자다. 본문을 한 장씩 짚어 가며 견준다.', SO_FAR)['parts']
 
 
 def revise(chs, rv, plan, lore, r):
@@ -429,6 +452,9 @@ def publish(book, plan, chs, art, prev_id):
         meta['audio'] = True
     chapters = [{'title': plan['chapters'][i]['title'], 'image': f'{i + 1:02}.webp' if has(f'{i + 1:02}.webp') else None,
                  'alt': art['chapters'][i]['alt_ko'], 'text': t.split('\n\n')} for i, t in enumerate(chs)]
+    past = BUILD / '55_so_far.json'
+    for c, p in zip(chapters, json.loads(past.read_text()) if past.exists() else []):
+        c['so_far'] = p
     (d / 'book.json').write_text(json.dumps({**meta, 'chapters': chapters}, ensure_ascii=False, indent=1))
     idx = shelf()
     old = next((b for b in idx['books'] if b['id'] == book), {})
@@ -459,25 +485,6 @@ def this_week(books, today):
         return books[0]['id']
     week = lambda d: '{0}w{1:02}'.format(*d.isocalendar())
     return week(today) if week(today) not in [b['id'] for b in books] else week(today + datetime.timedelta(7))
-
-
-def ring(book):
-    """새 편 알림을 켠 사람들에게 알린다. 사이트에 정말 뜬 뒤에 보내고, 이미 알린 사람은 서버가 거른다"""
-    get = lambda url, **kw: json.loads(urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'murim-weekly', **kw}, method='POST' if kw else 'GET'), timeout=60).read())
-    for _ in range(40):
-        if get(f'https://goormigrm.github.io/murim-weekly/books/index.json?t={time.time()}')['books'][0]['id'] == book:
-            break
-        time.sleep(30)
-    else:
-        raise RuntimeError('20분이 지나도 사이트에 새 편이 안 보임')
-    key = base64.b64encode(b'x:' + (ROOT / 'worker/.secret').read_bytes().strip()).decode()
-    told = 0
-    for _ in range(600):
-        r = get(f'{shelf()["api"]}/push/send?book={book}', Authorization='Basic ' + key)
-        told += r['sent']
-        if not r['left'] or not r['sent'] + r['gone']:
-            break
-    log(f'알림 {told}명, 못 보낸 {r["left"]}명')
 
 
 def main():
@@ -518,11 +525,7 @@ def main():
         if subprocess.run(['git', '-C', str(ROOT), 'diff', '--cached', '--quiet']).returncode:
             git('commit', '-qm', f'{book} {plan["title"]}')
         git('push', '-q')
-        log('올림')
-        try:
-            ring(book)
-        except Exception as e:
-            log('알림을 못 보냄:', e)
+        log('올림')  # 새 편 알림은 서버(worker)가 아침에 스스로 보낸다
     if late:
         sys.exit('그림이나 소리는 한 시간 뒤 다시')
 

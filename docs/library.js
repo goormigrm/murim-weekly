@@ -18,26 +18,20 @@ const facts = (b) => {
 
 /** 고른 책은 위에 펼쳐 놓고, 나머지는 모두 아래 책장에 꽂아 둔다. 새 책이 왼쪽이다 */
 let picked = shelf.books[0]
-const scene = el('img.scene', { alt: '', onload() { scene.classList.add('dry'); early() } }), ring = bell()
+const scene = el('img.scene', { alt: '', onload() { scene.classList.add('dry') } }), ring = bell()
 const ink = (b, img) => { const at = (b.ink ? `books/${b.id}` : 'ink') + '/ink'; return Object.assign(img, { sizes: '(max-width: 700px) 240px, 70vw', srcset: `${at}-s.webp 800w, ${at}.webp 1600w`, src: at + '.webp' }) }
-/** 첫 화면이 다 뜨면 다른 책의 작은 표지를 미리 받는다. 뽑는 순간 빈 책이 나오지 않게 */
-let early = () => { early = () => {}; for (const b of shelf.books) if (b.cover) new Image().src = `books/${b.id}/small.webp` }
-/** 책등에 손이 닿으면 큰 표지와 수묵화를 받기 시작한다 */
+/** 꽂힌 책에 손이 닿으면 큰 표지와 수묵화를 받기 시작한다 */
 const reach = (b) => { if (b.cover) new Image().src = `books/${b.id}/cover.webp`; ink(b, new Image()) }
-/** 책등. 여섯 자가 넘는 제목은 두 줄로, 두 줄의 길이가 가장 비슷한 띄어쓰기에서 나눈다 */
-const spine = (b) => {
-  const cuts = [...b.title.matchAll(/ /g)].map((m) => [b.title.slice(0, m.index), b.title.slice(m.index + 1)]), tall = ([x, y = '']) => Math.max(x.length, y && y.length + 1)
-  const lines = b.title.length > 6 && cuts.length ? cuts.reduce((a, c) => tall(c) < tall(a) ? c : a) : [b.title]
-  const e = el('span.spine', {}, el('strong', {}, ...lines.map((l) => el('i', {}, l))))
-  e.style.setProperty('--long', tall(lines) * .82 + .2)
-  return e
-}
 const slot = (b) => {
-  const e = el('li', {}, el('button', { ariaPressed: b === picked, ariaLabel: `${b.title}, ${b === picked ? '펼쳐 둔 책' : action(b)}`, onpointerenter() { reach(b) }, onclick() { b === picked ? main.querySelector('.go').focus() : pull(b) } }, spine(b), b === picked ? el('small', {}, '펼쳐 둔 책') : null))
-  e.style.setProperty('--cloth', b.accent)
-  e.style.setProperty('--thick', b.minutes) // 긴 이야기일수록 두껍다
+  const e = el('li', {}, el('button', { ariaPressed: b === picked, ariaLabel: `${b.title}, ${b === picked ? '펼쳐 둔 책' : action(b)}`, onpointerenter() { reach(b) }, onclick() { b === picked ? main.querySelector('.go').focus() : pull(b) } }, cover(b, 'span', true), b === picked ? el('small', {}, '펼쳐 둔 책') : null))
   e.classList.toggle('mark', b !== picked && action(b).startsWith('이어')) // 읽던 책에는 가름끈
   return e
+}
+/** 다음 책이 꽂히는 날. 2027년 1월 2일까지는 날마다, 그 뒤로는 토요일마다 */
+function coming() {
+  const day = 86400_000, last = Date.parse(shelf.books[0].date), today = Date.parse(new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10))
+  const next = new Date(last < Date.parse('2027-01-02') ? last + day : last + (7 - (new Date(last).getUTCDay() + 1) % 7) * day), left = (next - today) / day
+  return left < 0 ? '곧' : left === 0 ? '오늘' : left === 1 ? '내일' : `${next.getUTCMonth() + 1}월 ${next.getUTCDate()}일`
 }
 function show() {
   const b = picked, href = `read.html?b=${b.id}`
@@ -51,15 +45,15 @@ function show() {
         el('h2', {}, b.title),
         el('p.blurb', {}, b.blurb.replace(/([.?!]["'”’]?) +/g, '$1\n')),
         el('div.start', {}, el('a.go', { href }, action(b)), ring, el('p.facts', {}, ...facts(b))))),
-    el('ul.rack', { ariaLabel: '책장', onwheel(e) { this.scrollLeft += e.deltaY } }, ...shelf.books.map(slot), shelf.books.length > 1 ? el('li.hint', { ariaHidden: 'true' }, '뽑아 보세요') : null))
+    el('ul.rack', { ariaLabel: '책장', onwheel(e) { this.scrollLeft += e.deltaY } }, el('li.next', {}, `${coming()} 새 책`), ...shelf.books.map(slot), shelf.books.length > 1 ? el('li.hint', { ariaHidden: 'true' }, '뽑아 보세요') : null))
   main.querySelector('.rack').scrollLeft = row ?? 0
 }
 
-/** 책을 뽑는다: 고른 책은 책장에서 나오며 돌아서 표지가 되고, 보던 책은 거꾸로 제자리에 꽂힌다 */
+/** 책을 뽑는다: 고른 책은 책장에서 올라오며 커지고, 보던 책은 거꾸로 제자리에 꽂힌다 */
 let land = () => {}
 function pull(b) {
   land()
-  const old = picked, from = main.querySelector('.cover .book').getBoundingClientRect(), at = (x) => main.querySelectorAll('.rack .spine')[shelf.books.indexOf(x)]
+  const old = picked, from = main.querySelector('.cover .book').getBoundingClientRect(), at = (x) => main.querySelectorAll('.rack .book')[shelf.books.indexOf(x)]
   const out = at(b).getBoundingClientRect()
   picked = b
   show()
@@ -72,18 +66,14 @@ function pull(b) {
   const mine = land
   Promise.allSettled(flights.map((f) => f.run.finished)).then(() => { if (land === mine) mine() })
 }
-/** 표지와 책등 두 면을 붙인 책 하나를 표지 자리(face)와 책장 자리(edge) 사이로 움직인다 */
+/** 책 하나를 표지 자리(face)와 책장 자리(edge) 사이로 움직인다 */
 function fly(b, face, edge, back) {
-  const side = spine(b), box = el('div.fly', { ariaHidden: 'true' }, cover(b), side), k = edge.height / face.height
-  Object.assign(box.style, { left: face.left + 'px', top: face.top + 'px', width: face.width + 'px', height: face.height + 'px' })
-  Object.assign(side.style, { width: edge.width + 'px', height: edge.height + 'px', left: -edge.width + 'px', transform: `rotateY(-90deg) scale(${1 / k})` })
-  box.style.setProperty('--cloth', b.accent)
-  box.style.setProperty('--book', edge.height + 'px')
+  const box = el('div.fly', { ariaHidden: 'true' }, cover(b)), k = edge.width / face.width, x = edge.left - face.left, y = edge.top - face.top
+  Object.assign(box.style, { left: face.left + 'px', top: face.top + 'px', width: face.width + 'px' })
   document.body.append(box)
-  const pose = (x, y, s, turn) => ({ transform: `translate(${x}px, ${y}px) perspective(1600px) scale(${s}) rotateY(${turn}deg)` })
-  const x = edge.right - face.left, y = edge.top - face.top
-  const steps = [pose(x, y, k, 90), { ...pose(x, y - edge.height * .45, k * 1.12, 82), offset: .3 }, pose(0, 0, 1, 0)]
-  return { box, run: box.animate(steps, { duration: 720, easing: 'cubic-bezier(.45, .05, .2, 1)', direction: back ? 'reverse' : 'normal', fill: 'both' }) }
+  const pose = (x, y, s, turn) => ({ transform: `translate(${x}px, ${y}px) perspective(1200px) scale(${s}) rotateY(${turn}deg)` })
+  const steps = [pose(x, y, k, 0), { ...pose(x, y - edge.height * .5, k * 1.15, -24), offset: .3 }, pose(0, 0, 1, 0)]
+  return { box, run: box.animate(steps, { duration: 640, easing: 'cubic-bezier(.45, .05, .2, 1)', direction: back ? 'reverse' : 'normal', fill: 'both' }) }
 }
 if (picked) {
   show()
@@ -105,4 +95,5 @@ if (matchMedia('(pointer: coarse)').matches && document.fullscreenEnabled && !ap
   } catch { location.href = a.href }
 })
 document.getElementById('notice').textContent = FREE + '\n철면수심의 이름과 캐릭터는 철면수심 님의 것이며, 허락을 받아 썼습니다.'
+navigator.clearAppBadge?.().catch(() => {})
 tell('/visit')

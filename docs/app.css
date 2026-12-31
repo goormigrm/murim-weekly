@@ -49,30 +49,25 @@ h2, h3 { text-wrap: balance }
 .facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px; margin: 0; min-height: 1.6em; color: var(--soft); font-size: .88rem }
 
 /* 책장 한 칸. 오른쪽 끝(항아리)은 늘 같은 크기로, 가운데 빈 곳만 화면 너비대로 늘어난다. 앞판에는 바닥글이 앉는다 */
-.rack { --book: calc(var(--rack) * .69); list-style: none; position: relative; height: var(--rack); margin: 0; padding: 0 var(--side) calc(var(--rack) * .215); display: flex; align-items: flex-end; gap: 3px;
+.rack { --book: calc(var(--rack) * .69); list-style: none; position: relative; height: var(--rack); margin: 0; padding: 0 var(--side) calc(var(--rack) * .215); display: flex; align-items: flex-end; gap: 13px;
   overflow: auto hidden; scrollbar-width: none; background: radial-gradient(420px 130% at calc(var(--side) + 150px) 0, rgb(226 178 98 / .3), transparent), linear-gradient(rgb(110 70 38 / .34), rgb(74 44 24 / .2)), url(ink/nook.webp) 100% 0 / auto 100% no-repeat, url(ink/nook-l.webp) 0 0 / 100% 100% #17120f;
   box-shadow: 0 -10px 26px -10px rgb(40 24 14 / .45) }
 .rack li { flex: none; position: relative }
 .rack button { display: block; padding: 0; border: 0; background: none; outline-offset: 2px }
-.spine { box-sizing: border-box; display: grid; place-items: center; width: clamp(40px, calc(var(--rack) * .0042 * var(--thick, 66)), 72px); height: var(--book); padding: calc(var(--book) * .07) 3px; border-radius: 2px 2px 1px 1px; overflow: hidden; color: #f6ecd8;
-  background: linear-gradient(90deg, rgb(0 0 0 / .5), rgb(255 255 255 / .16) 16% 26%, transparent 46% 66%, rgb(0 0 0 / .45)), var(--paper), var(--cloth, #333); background-blend-mode: normal, soft-light, normal;
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .35), 3px 0 7px rgb(0 0 0 / .55); transition: transform .22s cubic-bezier(.2, .7, .2, 1) }
-/* 책등 위아래의 금줄 */
-.spine::before, .spine::after { content: ''; position: absolute; left: 0; right: 0; height: 4px; border: solid #d9b46a; border-width: 1px 0; opacity: .75 }
-.spine::before { top: 4.5% } .spine::after { bottom: 4.5% }
-.spine strong { writing-mode: vertical-rl; max-height: 100%; font: 400 min(calc(var(--book) * .2), calc(var(--book) * .78 / var(--long))) / .84 var(--brush); letter-spacing: -.2em; white-space: nowrap; translate: 0 -2%; text-shadow: 0 1px 2px rgb(0 0 0 / .5) }
-.spine i { display: block; font-style: normal } .spine i + i { margin-inline-start: .9em } /* 옛 책처럼 오른쪽 줄부터. 둘째 줄은 낮게 시작해 읽는 차례가 보인다 */
-.rack [aria-pressed=true] .spine { visibility: hidden }
+.rack .book { width: calc(var(--book) * .667); transition: transform .22s cubic-bezier(.2, .7, .2, 1);
+  box-shadow: 2px 1px 0 #e4d7bd, 3px 1px 0 #a8987c, 4px 2px 0 #e4d7bd, 5px 2px 0 #6d5b44, 9px 6px 12px rgb(0 0 0 / .6) } /* 오른쪽에 책장이 겹쳐 보이는 두께 */
+.rack .seal { display: none }
+.rack [aria-pressed=true] .book { visibility: hidden }
 /* 뽑아 간 자리 */
-.rack button small { position: absolute; inset: 0; display: grid; place-items: center; writing-mode: vertical-rl; border-radius: 2px; background: linear-gradient(90deg, rgb(0 0 0 / .7), rgb(0 0 0 / .35)); color: rgb(246 236 216 / .5); font: 400 .8rem var(--book-face); letter-spacing: .1em }
-.mark::after { content: ''; position: absolute; left: 50%; top: calc(100% - 2px); width: 8px; height: calc(var(--rack) * .062); background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); pointer-events: none }
+.rack button small { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 1.1em; border-radius: 2px; background: rgb(0 0 0 / .42); box-shadow: inset 0 6px 14px rgb(0 0 0 / .5); color: rgb(246 236 216 / .66); font: 400 .84rem/1.5 var(--book-face); text-wrap: balance }
+.mark::after { content: ''; position: absolute; left: 72%; top: calc(100% - 2px); width: 8px; height: calc(var(--rack) * .062); background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); pointer-events: none }
 .rack .hint { align-self: center; margin: calc(var(--rack) * .1) 0 0 12px; writing-mode: vertical-rl; color: rgb(246 236 216 / .62); font: 400 .84rem/1.5 var(--book-face); white-space: nowrap }
 .rack .hint:nth-child(n + 9) { display: none } /* 책이 쌓이면 말이 없어도 책장으로 보인다 */
-@media (max-width: 759px) { .rack .hint:nth-child(n + 5) { display: none } }
+@media (max-width: 759px) { .rack .hint { display: none } }
+/* 다음 책이 꽂힐 자리 */
+.rack .next { display: grid; place-items: center; width: calc(var(--rack) * .24); height: var(--book); writing-mode: vertical-rl; border: 1px dashed rgb(246 236 216 / .38); border-bottom: 0; border-radius: 2px 2px 0 0; color: rgb(246 236 216 / .72); font: 400 .84rem var(--book-face); letter-spacing: .08em; white-space: nowrap }
 /* 책장에서 나오고 들어가는 책 */
-.fly { position: fixed; z-index: 8; transform-style: preserve-3d; transform-origin: 0 0; pointer-events: none }
-.fly > * { position: absolute; inset: 0; backface-visibility: hidden }
-.fly > .spine { inset: 0 auto auto 0; transform-origin: 100% 0; transition: none }
+.fly { position: fixed; z-index: 8; transform-origin: 0 0; pointer-events: none }
 
 .note { color: var(--soft); padding: 40px var(--side) }
 .free { margin: 0; white-space: pre-line; color: var(--soft); font-size: .9rem }
@@ -94,7 +89,7 @@ h2, h3 { text-wrap: balance }
   .blurb { font-size: clamp(1rem, 2svh, 1.16rem); line-height: 1.8 }
   .start { margin-top: clamp(12px, 2.8svh, 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px }
   .facts { flex-basis: 100%; justify-content: flex-start; font-size: .93rem }
-  .rack { gap: 4px }
+  .rack { gap: 18px }
   .foot { justify-content: flex-start; font-size: .86rem }
   .foot .sheet { inset: auto auto 56px var(--side) }
 }
@@ -115,7 +110,7 @@ h2, h3 { text-wrap: balance }
 @media (max-width: 340px) {
   .library header { gap: 10px } .library header p { gap: 6px; font-size: .78rem } .library header img { width: 26px }
   .facts { gap: 2px 10px; font-size: .8rem }
-  .foot { gap: 6px; font-size: .68rem; letter-spacing: -.03em } .rack .hint { display: none }
+  .foot { gap: 6px; font-size: .68rem; letter-spacing: -.03em } 
 }
 /* 눕힌 폰 */
 @media (min-width: 760px) and (max-height: 480px) {
@@ -130,7 +125,7 @@ h2, h3 { text-wrap: balance }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   a .book { transition: transform .3s cubic-bezier(.2, .7, .2, 1) }
   a:hover > .book { transform: translateY(-6px) rotate(-.6deg) }
-  .rack button:hover .spine { transform: translateY(-7%) }
+  .rack button:hover .book { transform: translateY(-7%) }
 }
 
 /* 화면 가운데에 잠깐 뜨는 한마디 */
@@ -160,7 +155,6 @@ html[data-theme=night] .plate.ink { background: #d9ccb4 var(--paper) }
 .full .progress { inset: auto 0 0 }
 .full:not(.bars) .bar { transform: translateY(-110%); visibility: hidden } .full:not(.bars) .progress { transform: translateY(110%); visibility: hidden }
 .full .stage { padding: calc(env(safe-area-inset-top) + 34px) 0 max(env(safe-area-inset-bottom), 12px) }
-.full #after { padding-bottom: 70px }
 .sheet { inset: calc(env(safe-area-inset-top) + 50px) 12px auto auto; margin: 0; padding: 14px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) var(--paper); color: var(--ink); box-shadow: 0 16px 40px -12px rgb(0 0 0 / .35); max-height: 75vh; overflow: auto }
 .sheet .row { display: flex; align-items: center; gap: 12px; min-height: 48px }
 .sheet .row > span { flex: 1; font-size: .92rem; white-space: nowrap }
@@ -175,6 +169,13 @@ html[data-theme=night] .plate.ink { background: #d9ccb4 var(--paper) }
 [role=switch] { appearance: none; flex: none; width: 50px; height: 30px; margin: 0; border-radius: 15px; background: var(--line); cursor: pointer; transition: background .15s }
 [role=switch]::before { content: ''; display: block; width: 24px; height: 24px; margin: 3px; border-radius: 50%; background: var(--cream); box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: translate .15s }
 [role=switch]:checked { background: var(--accent) } [role=switch]:checked::before { translate: 20px }
+.row[hidden] { display: none }
+.tape .sizes label { width: 56px; font: 500 .86rem var(--ui) }
+/* 오랜만에 다시 편 책의 지난 이야기 */
+.past { width: min(27rem, 100vw - 40px); padding: 26px 26px 24px; border: 0; border-radius: 4px; background: var(--bg) var(--paper); color: var(--ink); box-shadow: 0 24px 60px -12px rgb(0 0 0 / .55) }
+.past::backdrop { background: rgb(29 21 19 / .5) }
+.past h2 { margin: 0 0 14px; font: 400 2.7rem/.9 var(--brush) } .past p { margin: 0 0 22px; font: 400 1.05rem/1.85 var(--book-face); text-wrap: pretty }
+html[data-theme=night] .past { background-image: none }
 #toc ol { margin: 0; padding: 0 0 0 1.6em }
 #toc li::marker { color: var(--soft) }
 #toc button { background: none; border: 0; padding: 10px 6px; text-align: left; min-height: 44px }
@@ -183,6 +184,7 @@ html[data-theme=night] .plate.ink { background: #d9ccb4 var(--paper) }
 .stage { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; justify-items: center }
 .turn { display: none }
 #view { position: relative; width: 100%; max-width: 1240px; height: 100%; min-height: 0; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; outline: none; -webkit-tap-highlight-color: transparent }
+#view { transform-origin: 50% 0; transition: transform .2s }
 #view::-webkit-scrollbar { display: none }
 .snap { position: absolute; top: 0; width: 1px; height: 1px; scroll-snap-align: start; scroll-snap-stop: always }
 #flow { height: 100%; padding: 10px 0 14px; column-fill: auto; font-family: var(--book-face); line-height: 1.9; hanging-punctuation: allow-end }
@@ -199,7 +201,7 @@ html[data-theme=night] .plate.ink { background: #d9ccb4 var(--paper) }
 .front .book { width: min(94cqw, 64cqh) }
 #flow .plate + p { text-indent: 0 }
 #flow .plate + p::first-letter { font: 400 3.1em/0 var(--brush); color: var(--accent) }
-.progress { display: flex; align-items: center; gap: 14px; width: 100%; max-width: 1240px; margin: auto; padding: 0 16px env(safe-area-inset-bottom); font-size: .88rem; color: var(--soft); font-variant-numeric: tabular-nums }
+.progress { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; max-width: 1240px; margin: auto; padding: 0 16px env(safe-area-inset-bottom); font-size: .88rem; color: var(--soft); font-variant-numeric: tabular-nums }
 .track { position: relative; flex: 1; height: 44px }
 /* 줄은 가늘어도 누르는 높이는 44px */
 #slide { appearance: none; display: block; width: 100%; height: 100%; margin: 0; background: none; cursor: pointer; touch-action: none }
@@ -210,6 +212,10 @@ html[data-theme=night] .plate.ink { background: #d9ccb4 var(--paper) }
 #tip { position: absolute; bottom: 38px; left: calc(var(--at) * 100%); translate: calc(var(--at) * -100%); padding: 6px 12px; border-radius: 8px; background: var(--ink); color: var(--bg); white-space: nowrap; pointer-events: none }
 #play { display: flex; align-items: center; gap: 6px; flex: none; height: 44px; margin-left: -8px; padding: 0 8px; border: 0; background: none; color: var(--accent); font-weight: 650 }
 #play[hidden], #play .hold, #play.on .go-on { display: none } #play.on .hold { display: inline }
+/* 듣다가 멈췄을 때 아래 막대 위에 뜨는 안내 */
+#rest { position: absolute; z-index: 1; left: 50%; bottom: calc(100% + 10px); translate: -50%; display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 6px 4px 18px; border-radius: 24px; background: var(--ink); color: var(--bg); font-size: .92rem; white-space: nowrap; box-shadow: 0 10px 28px -8px rgb(0 0 0 / .5) }
+#rest[hidden] { display: none }
+#quit { min-height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: none; color: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 4px }
 #flow p.lit { background: color-mix(in oklab, var(--accent), transparent 90%); box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent), transparent 90%); border-radius: 2px }
 #jump { white-space: nowrap }
 #num { width: 3.1em; height: 32px; padding: 0 4px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--ink); font-size: 1rem; text-align: center } /* 16px 아래면 아이폰이 화면을 키운다 */
@@ -228,7 +234,7 @@ html[data-theme=night] .plate.ink { background: #d9ccb4 var(--paper) }
 .end > img { width: clamp(120px, 20vw, 190px); height: auto; display: block; margin: 0 auto 0 0; border-bottom: 1px solid var(--line) }
 .end > .book { width: 130px; margin: 0 }
 .end h2 { font: 400 3.4rem/.95 var(--brush); margin: 20px 0 18px }
-.end .bell { margin: 0 0 18px }
+.pair { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px } .pair .bell { flex: 1 0 auto }
 .end h3 { font: 700 1.1rem var(--book-face); margin: 34px 0 8px; border-top: 1px solid var(--line); padding-top: 22px }
 .review { display: grid; gap: 14px; margin-bottom: 16px }
 .review label { display: grid; gap: 6px; color: var(--soft); font-size: .9rem }

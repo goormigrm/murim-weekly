@@ -16,12 +16,12 @@
 | `briefs/` | 어느 편을 정해진 주인공이나 소재로 쓰고 싶을 때 적는 주문서(`<작품번호>.md`) |
 | `briefs/<작품번호>-그림.md` | 다른 PC 나 웹 그림 서비스에서 삽화를 그려 올 때 쓰는 지시문 |
 | `notice/공지글-모음.md` | 게시판에 올릴 공지글과 사진 |
-| `tools/weekly.py` | 기획, 설계, 집필, 비평, 다시 쓰기, 교정, 그림, 소리, 발행, 새 편 알림 |
+| `tools/weekly.py` | 기획, 설계, 집필, 비평, 다시 쓰기, 교정, 그림, 소리, 발행 |
 | `tools/voice.py`, `tools/voice_gpu.py` | 낭독을 만들고 받아쓰기로 확인해 소리 서버에 올림. 목소리 본보기는 `tools/voice.wav`(AI 가 지어낸 목소리) |
 | `tools/card.py` | 주소를 옮겨 붙였을 때 뜨는 미리보기 그림 |
 | `tools/fonts.py` | 그 책에 나오는 글자만 담은 작은 글꼴을 만들어 빨리 열리게 함(발행할 때 저절로) |
 | `tools/ink.cjs` | AI 그림이 없는 자리에 놓을 수묵화를 코드로 그림 |
-| `worker/` | 평, 별점, 후속작 바람, 읽은 양을 받고 새 편 알림을 보내는 서버와 관리자 화면(Cloudflare Workers) |
+| `worker/` | 평, 별점, 후속작 바람, 읽은 양을 받고 아침에 새 편 알림을 보내는 서버와 관리자 화면(Cloudflare Workers) |
 | `audio/` | 듣기 소리 파일을 내주는 곳(Cloudflare Workers). 파일은 저장소에 없음 |
 | `systemd/` | 매주 토요일 새벽에 새 편을 쓰고 올리는 예약 |
 | `tools/token.sh` | 예약이 쓸 Claude 장기 토큰을 받아 이 PC 에만 저장(1년마다) |

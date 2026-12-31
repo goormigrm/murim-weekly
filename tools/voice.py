@@ -26,6 +26,30 @@ def script(title, names, chs):
     return out
 
 
+def cuts(mp3, starts, secs, paras):
+    """문장마다 읽기 시작하는 때: [문단, 그 문단의 몇 번째 글자, 초]. 문단의 첫 문장은 starts 에 있으니 뺀다.
+    쉼은 문장 사이가 길고(0.5~1초) 낱말 사이가 짧다(0.15초). 글자 수로 어림한 길이에 맞으면서 긴 쉼을 고른다. 못 찾은 문장은 적지 않는다"""
+    said = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', mp3, '-af', 'silencedetect=n=-38dB:d=0.12', '-f', 'null', '-'], capture_output=True, text=True, check=True).stderr
+    hush = [(float(e), float(d)) for e, d in re.findall(r'silence_end: ([\d.]+) \| silence_duration: ([\d.]+)', said)]
+    out = []
+    for n, p in enumerate(paras):
+        marks = [m.end() for m in re.finditer(r'[.?!…]["”’\']*\s+', p)]
+        if not n or not marks:
+            continue
+        a, b = starts[n], [*starts, secs][n + 1] - .55  # 문단 뒤의 쉼은 뺀다
+        gaps = [(e, d) for e, d in hush if a + .3 < e < b]
+        size = [len(re.sub(r'\W', '', p[i:j])) for i, j in zip([0, *marks], [*marks, len(p)])]
+        pace = (b - a - .7 * len(marks)) / max(sum(size), 1)
+        miss = lambda i, j, t: .8 * abs(t - pace * sum(size[i:j]) - .7) + .6 * (j - i - 1)  # i 번째 문장부터 j 번째 앞까지를 t 초에 읽었다면
+        best = {(0, a): (0, [])}  # (문장, 시작한 때): (모자람, 고른 것)
+        for j in range(1, len(marks) + 1):
+            for e, d in gaps:
+                now = min(((c + miss(i, j, e - t) - 1.5 * min(d, .8), got) for (i, t), (c, got) in best.items() if i < j and t < e), key=lambda x: x[0])
+                best[j, e] = (now[0], now[1] + [[n, marks[j - 1], round(e - .08, 2)]])
+        out += min(((c + miss(i, len(size), b - t + .7), got) for (i, t), (c, got) in best.items()), key=lambda x: x[0])[1]
+    return out
+
+
 def make(build, title, names, chs, log=print):
     """build/audio/NN.mp3 와 audio.json 을 만든다. 글이 그대로면 다시 만들지 않는다"""
     job = {'line': LINE, 'chapters': script(title, names, chs)}
@@ -52,7 +76,7 @@ def make(build, title, names, chs, log=print):
         assert len(c['starts']) == len(job['chapters'][i]), f'{i + 1}장 문단 수가 다름'
     rough = sorted(((o, i + 1, t, h) for i, c in enumerate(info) for o, t, h in zip(c['off'], job['chapters'][i], c['heard'])), reverse=True)
     (out / 'rough.txt').write_text('\n'.join(f'{o:.2f} {n}장 | {t} | {h}' for o, n, t, h in rough if o > .08))
-    done.write_text(json.dumps({'v': v, 'chapters': [{'secs': c['secs'], 'starts': c['starts']} for c in info]}, separators=(',', ':')))
+    done.write_text(json.dumps({'v': v, 'chapters': [{'secs': c['secs'], 'starts': c['starts'], 'cuts': cuts(out / f'{i + 1:02}.mp3', c['starts'], c['secs'], ['', *chs[i].split('\n\n')])} for i, c in enumerate(info)]}, separators=(',', ':')))
     log(f'소리 {sum(c["secs"] for c in info) / 60:.0f}분, 받아쓰기와 꽤 다른 문단 {sum(o > .25 for o, *_ in rough)}/{len(rough)}')
     ssh(f'rm -r {path}/tts/job/{name}')
     return done

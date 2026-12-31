@@ -1,5 +1,5 @@
 // 서버 점검: 시험용 열쇠를 .dev.vars 에 적고(아래 한 줄) npx wrangler dev --port 8798 을 띄운 뒤 node check.mjs
-//   printf "ADMIN_KEY=test-key-0123456789\nPUSH_TEST=1\nVAPID='%s'\n" "$(cat .vapid)" > .dev.vars
+//   printf "ADMIN_KEY=test-key-0123456789\nPUSH_TEST=http://localhost:8799\nVAPID='%s'\n" "$(cat .vapid)" > .dev.vars
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 const API = process.env.API ?? 'http://localhost:8798'
@@ -53,31 +53,32 @@ d = await get('/reviews?book=' + book)
 assert.equal(d.reviews.length, 1)
 assert.equal((await post('/open', { book: "x' OR 1", reader: a.reader }))[0], 400)
 
-// 새 편 알림: 이 자리에서 알림 서버 흉내를 내고, 서명이 맞는지까지 본다
+// 새 편 알림: 이 자리에서 알림 서버와 책장 흉내를 내고, 서명이 맞는지까지 본다
 const got = [], { pushKey } = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../docs/books/index.json', import.meta.url)))
-const fake = createServer((req, res) => { got.push(req); req.resume(); res.writeHead(req.url.includes('gone') ? 410 : req.url.includes('busy') ? 500 : 201).end() }).listen(8799)
-const bell = (name) => 'http://localhost:8799/' + name + '-' + a.reader, ring = (b, key = 'test-key-0123456789') => fetch(`${API}/push/send?book=${b}`, { method: 'POST', headers: { authorization: 'Basic ' + btoa('x:' + key) } }).then(async (r) => [r.status, r.ok && await r.json()])
+let newest
+const fake = createServer((req, res) => {
+  if (req.url.startsWith('/books/')) return res.end(JSON.stringify({ books: [newest] }))
+  got.push(req); req.resume(); res.writeHead(req.url.includes('gone') ? 410 : req.url.includes('busy') ? 500 : 201).end()
+}).listen(8799)
+const bell = (name) => 'http://localhost:8799/' + name + '-' + a.reader, mine = (name) => got.some((r) => r.url.includes(name + '-' + a.reader))
+const ring = async (id, ago = 0) => { newest = { id, date: new Date(Date.now() - ago * 86400_000).toISOString().slice(0, 10) }; got.length = 0; assert.equal((await fetch(API + '/cdn-cgi/handler/scheduled')).status, 200) }
 await ring('9998w01') // 지난 시험에서 남은 것은 다 알린 것으로 해 둔다
-got.length = 0
 for (const n of ['ok', 'gone', 'busy']) assert.equal((await post('/push/on', { endpoint: bell(n), seen: '9998w01' }))[0], 200)
 await post('/push/on', { endpoint: bell('ok'), seen: '9998w01' })
 assert.equal((await post('/push/on', { endpoint: 'https://evil.example/aaaaaaaaaaaaaaaa', seen: '9998w01' }))[0], 400, '알림 서버가 아닌 주소는 안 받는다')
 assert.equal((await post('/push/on', { endpoint: bell('x'), seen: 'x' }))[0], 400)
-assert.equal((await ring('9998w02', 'wrong'))[0], 401, '알리기는 열쇠가 있어야')
-let [, sent] = await ring('9998w02')
-assert.ok(sent.sent >= 1 && sent.gone >= 1 && sent.failed >= 1 && sent.left >= 1, JSON.stringify(sent))
+await ring('9998w01'); assert.ok(!mine('ok'), '켤 때 이미 나와 있던 편은 안 알린다')
+await ring('9998w02', 5); assert.ok(!mine('ok'), '묵은 책은 안 알린다')
+await ring('9998w02'); assert.ok(mine('ok') && mine('gone') && mine('busy'))
 const mail = got.find((r) => r.url.includes('ok-' + a.reader)), [, t, k] = /^vapid t=(.+), k=(.+)$/.exec(mail.headers.authorization)
 assert.equal(k, pushKey, '브라우저가 아는 열쇠와 같아야 한다')
 const [h, c1, sig] = t.split('.'), raw = (x) => Buffer.from(x, 'base64url')
 assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await crypto.subtle.importKey('raw', raw(k), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']), raw(sig), Buffer.from(h + '.' + c1)), '서명')
 const claim = JSON.parse(raw(c1))
 assert.ok(claim.aud === 'http://localhost:8799' && claim.exp > Date.now() / 1000 && claim.exp < Date.now() / 1000 + 86400 && claim.sub.startsWith('https://'))
-got.length = 0
 await ring('9998w02')
-assert.ok(!got.some((r) => r.url.includes('ok-') || r.url.includes('gone-')), '같은 편을 두 번 알리지 않고, 없어진 곳에는 안 보낸다')
+assert.ok(!mine('ok') && !mine('gone') && mine('busy'), '같은 편을 두 번 알리지 않고, 없어진 곳에는 안 보내고, 못 받은 곳에는 다시 보낸다')
 await post('/push/off', { endpoint: bell('ok') }); await post('/push/off', { endpoint: bell('busy') })
-got.length = 0
-await ring('9998w03')
-assert.ok(!got.some((r) => r.url.includes(a.reader)), '끄면 안 온다')
+await ring('9998w03'); assert.ok(!mine('ok') && !mine('busy'), '끄면 안 온다')
 fake.close()
 console.log('서버 점검 통과')

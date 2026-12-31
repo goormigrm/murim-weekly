@@ -45,7 +45,7 @@ if (/^\d{4}w\d{2}$/.test(id)) {
 <header class="bar">
   <a href="./" aria-label="책장으로">책장</a>
   <span id="where" aria-live="off"></span>
-  <button popovertarget="look">보기</button>
+  <button popovertarget="look">설정</button>
   <button popovertarget="toc">목차</button>
   <button id="say">평점</button>
 </header>
@@ -61,6 +61,14 @@ if (/^\d{4}w\d{2}$/.test(id)) {
     </div>
   </div>
   <label class="row"><span>어두운 바탕</span><input type="checkbox" role="switch" id="night"></label>
+  <div class="row tape" hidden><span>듣기 빠르기</span>
+    <div class="sizes" role="radiogroup" aria-label="듣기 빠르기">
+      <label><input type="radio" name="speed" value="1">보통</label>
+      <label><input type="radio" name="speed" value="1.2">1.2배</label>
+      <label><input type="radio" name="speed" value="1.5">1.5배</label>
+    </div>
+  </div>
+  <label class="row tape" hidden><span>30분 뒤 멈춤</span><input type="checkbox" role="switch" id="doze"></label>
 </div>
 <nav id="toc" popover class="sheet" aria-label="목차"><ol></ol></nav>
 
@@ -73,6 +81,7 @@ if (/^\d{4}w\d{2}$/.test(id)) {
   <button class="turn" id="next" aria-label="다음 쪽">›</button>
 </div>
 <footer class="progress">
+  <p id="rest" hidden><span>글을 누르면 거기부터 읽습니다</span><button id="quit">그만 듣기</button></p>
   <button id="play" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path class="go-on" d="M7 4v16l13-8z"/><path class="hold" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg><span>듣기</span></button>
   <div class="track"><input type="range" id="slide" min="1" value="1" aria-label="쪽 옮기기"><output id="tip" hidden></output></div>
   <form id="jump"><input id="num" inputmode="numeric" enterkeyhint="go" autocomplete="off" maxlength="4" placeholder="쪽" aria-label="갈 쪽 번호"> / <span id="of"></span></form>

@@ -44,14 +44,14 @@ def build():
     titles = ''.join(b['title'] for b in books)
     full = {b['id']: json.loads((DOCS / f'books/{b["id"]}/book.json').read_text()) for b in books}
     subset(DOCS / 'fonts', {
-        'text': ASCII + ''.join(b['blurb'] + b.get('note', '') + b['logline'] for b in books) + ''.join(re.findall(r"'(?:펼쳐|뽑아)[^']*'", code)) + '“”‘’…',
+        'text': ASCII + ''.join(b['blurb'] + b.get('note', '') + b['logline'] for b in books) + ''.join(re.findall(r"'(?:펼쳐|뽑아)[^']*'", code)) + '월일 내일 오늘 곧 새 책' + '“”‘’…',
         'bold': ASCII + titles + (DOCS / 'index.html').read_text() + ''.join(re.findall(r"el\('h3[^\n]*", code)),
         'brush': titles + heads + '0123456789',
         'ui': ASCII + code + titles + ''.join(b.get('note', '') for b in books) + ''.join(c['title'] for d in full.values() for c in d['chapters'])})
     for id, d in full.items():
         body = [p for c in d['chapters'] for p in c['text']]
         subset(DOCS / 'books' / id, {
-            'text': ASCII + ''.join(body) + ''.join(c['alt'] for c in d['chapters']) + d['coverAlt'] + '“”‘’＊…',  # 그림이 뜨기 전에 설명 글이 잠깐 보인다
+            'text': ASCII + ''.join(body) + ''.join(c['alt'] + c.get('so_far', '') for c in d['chapters']) + d['coverAlt'] + '“”‘’＊…',  # 그림이 뜨기 전에 설명 글이 잠깐 보인다
             'brush': d['title'] + heads + '0123456789' + ''.join(c['title'] for c in d['chapters']) + ''.join(''.join(c['text'])[:2] for c in d['chapters']) + '“‘'})
 
 

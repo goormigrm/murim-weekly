@@ -33,12 +33,12 @@ function bring(n) {
 }
 
 // ---------- 쪽 나누기 ----------
-const pos = store.get('pos:' + id, {})
+const pos = store.get('pos:' + id, {}), away = Date.now() - pos.at // 떠나 있던 시간
 if (pos.done || pos.p === undefined) Object.assign(pos, { p: 0, page: 0, pages: 0, pct: 0, done: false }) // 다 읽은 책을 다시 열면 처음부터
 let W = 1, pages = 1, page = 0, moving = false, atEnd = false, ended = false, shown
 const sound = new Audio()
 let secs = 0, turned = 0, touched = Date.now(), seen = new Set()
-const at = (x) => Math.max(0, Math.floor((x - view.getBoundingClientRect().left + view.scrollLeft + 1) / W))
+const at = (x) => { const r = view.getBoundingClientRect(); return Math.max(0, Math.floor(((x - r.left) * W / r.width + view.scrollLeft + 1) / W)) } // 쪽을 줄여 놓았을 때도 맞게
 const pageOf = (e) => at(e.getBoundingClientRect().left)
 const endPageOf = (e) => at(e.getBoundingClientRect().right - 2)
 
@@ -67,6 +67,7 @@ function layout() {
   for (const c of chapters) c.from = pageOf(c.open)
   // 화면과 글자가 그대로면 바로 그 쪽, 달라졌으면 읽던 문단이 있는 쪽
   go(atEnd ? pages : pos.pages === pages ? pos.page : Math.min(pageOf(paras[pos.p] ?? paras[0]), pages - 1), true)
+  fit()
   requestAnimationFrame(() => { moving = false; settle() })
 }
 
@@ -101,6 +102,7 @@ function settle() {
   page = goal = Math.round(view.scrollLeft / W)
   bring(page)
   mark(page)
+  pos.at = Date.now()
   store.set('pos:' + id, pos)
   touched = Date.now()
   if (!atEnd && !seen.has(page)) { seen.add(page); turned++ } // 멈춰서 본 서로 다른 쪽만 센다
@@ -115,7 +117,8 @@ function settle() {
   $('next').disabled = atEnd
   if (atEnd) sound.pause()
   else if (!sound.paused && here() !== page) cue(page) // 듣다가 쪽을 넘기면 소리도 그 쪽부터
-  if (atEnd !== ended) bars(ended = atEnd) // 평점 쪽에서는 '읽던 곳' 이 보여야 한다
+  rest.hidden = !hearing || !sound.paused || atEnd
+  if (atEnd !== ended) { ended = atEnd; bars(atEnd || !rest.hidden) } // 평점 쪽에서는 '읽던 곳' 이 보여야 한다
   if (atEnd && shown !== pos.done) { shown = pos.done; ending() }
 }
 
@@ -135,7 +138,15 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { set
 
 // ---------- 전체 화면: 폰과 패드에서는 늘 이것으로 시작한다. 글만 남고, 가운데를 누르면 위아래 막대가 나온다 ----------
 let full = matchMedia('(pointer: coarse)').matches
-const bars = (on) => { document.body.classList.toggle('bars', on); document.getElementById('toast')?.remove() }
+const bars = (on) => { document.body.classList.toggle('bars', on); document.getElementById('toast')?.remove(); fit() }
+const rest = $('rest'), bar = document.querySelector('.bar'), foot = document.querySelector('.progress')
+/** 막대나 안내가 글을 가리면 쪽을 통째로 줄여 그 사이에 맞춘다. 쪽을 다시 나누지 않으니 보던 줄이 그대로 있다 */
+function fit() {
+  const y = view.offsetTop, h = view.offsetHeight, over = full && document.body.classList.contains('bars')
+  const top = over ? Math.max(y, bar.offsetHeight + 4) : y, end = over ? innerHeight - foot.offsetHeight - 4 : y + h
+  const k = Math.min(1, (Math.min(y + h, end) - (rest.hidden || full && !over ? 0 : rest.offsetHeight + 12) - top) / h)
+  view.style.transform = k < 1 ? `translateY(${top - y}px) scale(${k})` : ''
+}
 /** 브라우저의 주소 줄까지 걷는다. 손이 닿은 뒤에만 되고, 아이폰 사파리에는 없는 기능이라 그때는 우리 막대만 걷힌다 */
 function fill() {
   if (app || !document.fullscreenEnabled || document.fullscreenElement) return false
@@ -162,12 +173,13 @@ $('next').onclick = () => go(goal + 1)
 view.addEventListener('click', (e) => {
   if (after.contains(e.target) || String(getSelection())) return
   const now = full && fill() // 전체 화면으로 바뀌면 부드럽게 넘어가던 것이 취소되니 그때는 바로 넘긴다
-  const x = (e.clientX - view.getBoundingClientRect().left) / W
+  if (hearing && !atEnd) return sound.paused ? resume(e) : sound.pause()
+  const r = view.getBoundingClientRect(), x = (e.clientX - r.left) / r.width
   if (x >= 0.3 && x <= 0.7) return bars(!document.body.classList.contains('bars'))
   bars(false)
   go(goal + (x < 0.3 ? -1 : 1), now)
 })
-view.addEventListener('touchmove', () => { if (!atEnd) bars(false) }, { passive: true })
+view.addEventListener('touchmove', () => { if (!atEnd && rest.hidden) bars(false) }, { passive: true })
 let rolled = 0
 view.addEventListener('wheel', (e) => { // 바퀴 한 칸에 한 쪽. 판을 쓸어 줄줄이 오는 것은 한 번으로 친다
   if (after.contains(e.target) || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
@@ -175,7 +187,7 @@ view.addEventListener('wheel', (e) => { // 바퀴 한 칸에 한 쪽. 판을 쓸
   rolled = e.timeStamp
 }, { passive: true })
 addEventListener('keydown', (e) => {
-  if (e.target.matches('input, textarea') || e.key === ' ' && e.target.matches('button, a')) return
+  if (document.querySelector('dialog') || e.target.matches('input, textarea') || e.key === ' ' && e.target.matches('button, a')) return
   const to = { ArrowRight: goal + 1, PageDown: goal + 1, ' ': goal + 1, ArrowLeft: goal - 1, PageUp: goal - 1, Home: 0, End: pages - 1 }[e.key]
   if (to === undefined) return
   e.preventDefault()
@@ -206,12 +218,26 @@ num.onchange = () => {
 $('jump').onsubmit = (e) => { e.preventDefault(); num.blur(); view.focus({ preventScroll: true }) }
 
 // ---------- 듣기: 지금 쪽부터 읽어 주고, 읽는 문단을 따라 쪽이 저절로 넘어간다 ----------
-let tape = null, reel = -1, lit = null, aim = -1 // 문단마다의 시각표, 소리가 걸린 장, 읽는 중인 문단, 목차에서 고른 장
+let tape = null, hearing = false, reel = -1, lit = null, aim = -1 // 문단마다의 시각표, 소리가 걸린 장, 읽는 중인 문단, 목차에서 고른 장
 const high = (rs) => rs.reduce((a, r) => a + r.height, 0)
 /** k 번째 문단에서 소리가 시작하는 때와 길이 */
 const span = (k) => {
   const i = chapters.findLastIndex((c) => c.first <= k), { starts, secs } = tape.chapters[i], n = k - chapters[i].first
   return { i, from: starts[n], len: (starts[n + 1] ?? secs) - starts[n] }
+}
+/** 듣다가 멈춘 채로 화면을 누르면: 글이면 누른 문장부터, 빈 곳이면 '듣기' 를 누른 것과 같다 */
+function resume(e) {
+  const k = paras.indexOf(e.target.closest('#flow > *'))
+  if (k > 0) {
+    const { i, from } = span(k), n = k - chapters[i].first, spot = document.caretPositionFromPoint?.(e.clientX, e.clientY), old = spot ? null : document.caretRangeFromPoint?.(e.clientX, e.clientY)
+    const letter = spot?.offset ?? old?.startOffset ?? 0, cut = tape.chapters[i].cuts.findLast((c) => c[0] === n && c[1] <= letter)
+    wind(i, cut?.[2] ?? from)
+  } else if (here() !== goal) cue(goal)
+  play()
+}
+function play() {
+  sound.play().catch(() => {})
+  if (full) bars(false)
 }
 /** 지금 소리가 나는 쪽. 문단이 여러 쪽에 걸치면 읽은 만큼 들어간 쪽 */
 function here() {
@@ -242,7 +268,10 @@ function wind(i, t) {
   if (playing) sound.play().catch(() => {})
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: `${i + 1}장 ${chapters[i].title}`, artist: book.title, album: '주간강호', artwork: [{ src: `books/${id}/cover.webp`, type: 'image/webp' }] })
 }
+let sleep = 0 // 이때가 되면 듣기를 멈춘다
+$('doze').onchange = (e) => { sleep = e.target.checked ? Date.now() + 30 * 60_000 : 0 }
 sound.ontimeupdate = () => {
+  if (sleep && Date.now() > sleep) { sleep = 0; $('doze').checked = false; sound.pause() }
   if (sound.paused || moving || goal !== page || atEnd) return
   const n = here()
   if (n === page) return
@@ -254,28 +283,40 @@ sound.onended = () => {
   else go(pages)
 }
 sound.onplay = sound.onpause = () => {
+  if (sound.ended && reel + 1 < chapters.length) return // 장이 바뀌는 사이
+  hearing = !sound.ended
+  rest.hidden = !hearing || !sound.paused || atEnd
+  if (full && !rest.hidden) bars(true)
+  else fit()
   $('play').classList.toggle('on', !sound.paused)
   $('play').lastElementChild.textContent = sound.paused ? '듣기' : '멈춤'
   touched = Date.now()
 }
-sound.onerror = () => { reel = -1; toast('소리를 불러오지 못했습니다.\n잠시 뒤 다시 눌러 주세요.') }
+sound.onerror = () => { reel = -1; hearing = false; rest.hidden = true; fit(); toast('소리를 불러오지 못했습니다.\n잠시 뒤 다시 눌러 주세요.') }
 $('play').onclick = () => {
   if (!sound.paused) return sound.pause()
   if (atEnd) $('say').click()
   if (here() !== goal) cue(goal)
-  sound.play().catch(() => {})
-  if (full) bars(false)
+  play()
 }
-if (entry.audio) fetch(`books/${id}/audio.json`, { cache: 'no-cache' }).then((r) => r.json()).then((t) => { tape = t; $('play').hidden = false }).catch(() => {})
+$('quit').onclick = () => { // 다시 눈으로 읽기
+  hearing = false
+  rest.hidden = true
+  lit?.classList.remove('lit')
+  lit = null
+  bars(false)
+}
+if (entry.audio) fetch(`books/${id}/audio.json`, { cache: 'no-cache' }).then((r) => r.json()).then((t) => { tape = t; $('play').hidden = false; for (const e of document.querySelectorAll('.tape')) e.hidden = false }).catch(() => {})
 if ('mediaSession' in navigator) for (const [key, step] of [['previoustrack', -1], ['nexttrack', 1]]) navigator.mediaSession.setActionHandler(key, () => { if (chapters[reel + step]) wind(reel + step, 0) })
 
-// ---------- 평, 목차, 보기(글자 크기, 어두운 바탕) ----------
+// ---------- 평, 목차, 설정(글자 크기, 어두운 바탕, 듣기 빠르기) ----------
 $('say').onclick = () => go(!atEnd ? pages : pos.pages === pages ? pos.page : pageOf(paras[pos.p]), true) // 평점 쪽에서 다시 누르면 읽던 곳
 $('toc').firstElementChild.append(...chapters.map((c, i) => el('li', {}, el('button', { onclick() { $('toc').hidePopover(); bars(false); aim = i; if (!sound.paused) wind(i, 0); go(c.from, true) } }, c.title))))
 const look = store.get('look', { size: 18, theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'hanji' })
 function dress() {
   document.documentElement.dataset.theme = look.theme
   flow.style.fontSize = look.size + 'px'
+  sound.defaultPlaybackRate = sound.playbackRate = look.speed
   store.set('look', look)
 }
 const sizes = [...document.getElementsByName('size')]
@@ -283,6 +324,8 @@ const near = sizes.reduce((a, b) => (Math.abs(b.value - look.size) < Math.abs(a.
 near.checked = true
 look.size = Number(near.value)
 for (const r of sizes) r.onchange = () => { look.size = Number(r.value); dress(); layout() }
+look.speed ??= 1
+for (const r of document.getElementsByName('speed')) { r.checked = Number(r.value) === look.speed; r.onchange = () => { look.speed = Number(r.value); dress() } }
 $('night').checked = look.theme === 'night'
 $('night').onchange = (e) => { look.theme = e.target.checked ? 'night' : 'hanji'; dress() }
 
@@ -292,6 +335,13 @@ new ResizeObserver(() => { if (view.clientWidth !== W || Math.abs(view.clientHei
 let tall = view.clientHeight
 document.fonts.addEventListener('loadingdone', layout) // 글꼴이 늦게 오면 쪽이 달라진다
 view.focus({ preventScroll: true })
+// 읽다 만 책을 한나절 넘게 있다가 다시 펴면, 앞 장까지의 이야기를 한 번 보여 준다
+const past = !pos.done && away > 6 * 3600_000 && book.chapters[chapters.findLastIndex((c) => c.first <= pos.p) - 1]?.so_far
+if (past) {
+  const d = el('dialog.past', { onclick() { d.close(); if (full) fill() }, onclose() { d.remove(); view.focus({ preventScroll: true }) } }, el('h2', {}, '지난 이야기'), el('p', {}, quotes(past)), el('button.go', {}, '이어 읽기'))
+  document.body.append(d)
+  d.showModal()
+}
 call('/open', { book: id, reader: readerId() }).catch(() => {})
 
 // ---------- 평, 별점, 후속작 (책 끝에 있고, 위의 '평점' 으로 언제든 오고 '읽던 곳' 으로 돌아간다) ----------
@@ -299,7 +349,14 @@ async function ending() {
   const box = el('div.end', {}, el('h2', {}, pos.done ? '끝까지 읽으셨습니다' : '이 이야기, 어떠셨습니까'))
   after.replaceChildren(box)
   box.prepend(id === GUEST ? el('img', { src: 'ink/face.webp', alt: '국수 그릇을 든 철면수심', width: 750, height: 750 }) : cover(entry, 'div', true))
-  box.append(bell())
+  const url = new URL(`books/${id}/`, document.baseURI).href
+  box.append(el('div.pair', {}, bell(), el('button.bell.share', { type: 'button', async onclick() {
+    try {
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: book.title, text: entry.logline, url })
+      await navigator.clipboard.writeText(url)
+      toast('주소를 복사했습니다.\n붙여 넣으면 표지가 함께 뜹니다.')
+    } catch (e) { if (e.name !== 'AbortError') toast('이 주소를 보내 주세요.\n' + url, 15_000) }
+  } }, '친구에게 보내기')))
   if (entry.sequel) box.append(el('a.go', { href: `read.html?b=${entry.sequel}` }, '후속작 읽기'))
   const free = el('p.free', {}, book.note ? `${book.note.replace(/([.]) +/g, '$1\n')}\n\n${FREE}` : FREE)
   if (!shelf.api) return box.append(free)
@@ -324,11 +381,19 @@ async function ending() {
   const form = el('form.review', {},
     el('fieldset', {}, el('legend', {}, '별점'), ...[5, 4, 3, 2, 1].flatMap((n) => [
       el('input', { type: 'radio', name: 'stars', id: 's' + n, value: n, required: true, checked: pos.stars === n }), el('label', { htmlFor: 's' + n, title: `별 ${n}개` }, el('span', {}, `별 ${n}개`))])),
-    el('label', {}, '한 줄 평', el('textarea', { name: 'text', maxLength: 500, rows: 3 })),
-    el('label', {}, '이름 (안 적어도 됩니다)', el('input', { name: 'nick', maxLength: 20, autocomplete: 'off' })),
+    el('label', {}, '한 줄 평', el('textarea', { name: 'text', maxLength: 500, rows: 3, value: pos.said?.text ?? '' })),
+    el('label', {}, '이름 (안 적어도 됩니다)', el('input', { name: 'nick', maxLength: 20, autocomplete: 'off', value: pos.said?.nick ?? '' })),
     el('button.go', {}, pos.stars ? '평 고치기' : '평 남기기'))
-  form.onsubmit = send('/review', () => { const f = new FormData(form); return { stars: Number(f.get('stars')), text: f.get('text'), nick: f.get('nick') } },
-    () => { pos.stars = Number(new FormData(form).get('stars')); say.textContent = '평을 남겼습니다. 고맙습니다.'; form.querySelector('button').textContent = '평 고치기' })
+  let sent, wait
+  const review = (words) => send('/review', () => { const { stars, ...f } = Object.fromEntries(new FormData(form)); return (sent = { stars: Number(stars), ...words(f) }) }, () => {
+    pos.stars = sent.stars
+    pos.said = { text: sent.text, nick: sent.nick }
+    say.textContent = sent.text ? '평을 남겼습니다. 고맙습니다.' : '별점을 남겼습니다. 고맙습니다.'
+    form.querySelector('button').textContent = '평 고치기'
+  })
+  const rate = review(() => pos.said ?? { text: '', nick: '' }), write = review((f) => f)
+  form.onsubmit = (e) => { clearTimeout(wait); write(e) }
+  form.onchange = (e) => { if (e.target.name === 'stars') { clearTimeout(wait); wait = setTimeout(rate, 300) } } // 별은 누르기만 해도 남는다. 쓰다 만 글은 보내지 않는다
   box.append(form)
   if (!entry.sequel) box.append(wish)
   box.append(say, el('h3', {}, pos.done ? '읽은 이들의 평' : '읽은 이들의 평 (줄거리가 드러날 수 있습니다)'), list, el('h3', {}, '안내'), free)

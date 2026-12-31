@@ -59,6 +59,13 @@ export function toast(text, ms = 5000) {
   return e
 }
 
+/** 네이버, 카카오톡 앱 안에서 연 화면은 알림을 못 받는다. 그 앱에서 바깥 브라우저로 여는 주소를 만든다 */
+function outside() {
+  const ua = navigator.userAgent, here = new URL('./?bell', document.baseURI)
+  if (/KAKAOTALK/.test(ua)) return 'kakaotalk://web/openExternal?url=' + encodeURIComponent(here)
+  if (/NAVER\(/.test(ua) && /Android/.test(ua)) return `intent://${here.host}${here.pathname}${here.search}#Intent;scheme=https;package=com.android.chrome;end`
+}
+
 /** 새 편 알림을 켜고 끄는 단추 */
 export function bell() {
   const word = el('span', {}, '새 편 알림')
@@ -70,6 +77,11 @@ export function bell() {
   const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
   if (can) navigator.serviceWorker.getRegistration().then((r) => r?.pushManager.getSubscription()).then((s) => s && show(s)).catch(() => {})
   b.onclick = async () => {
+    const out = outside()
+    if (out) {
+      location.href = out
+      return toast('이 앱 안에서는 알림을 켤 수 없어\n바깥 브라우저로 엽니다.\n\n안 열리면 이 앱의 메뉴에서\n\'다른 브라우저로 열기\'를 눌러 주세요.', 15_000)
+    }
     if (!can) return toast(/iPhone|iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints ? '아이폰과 아이패드는 사파리의 공유 단추에서\n\'홈 화면에 추가\'를 누른 뒤,\n새로 생긴 아이콘으로 열면 알림을 켤 수 있습니다.' : '이 브라우저는 알림을 받지 못합니다.\n크롬이나 삼성 인터넷으로 열어 주세요.', 12_000)
     b.disabled = true
     try {
@@ -85,10 +97,15 @@ export function bell() {
         const s = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: shelf.pushKey })
         await call('/push/on', { endpoint: s.endpoint, seen: shelf.books[0].id }).catch(async (e) => { await s.unsubscribe(); throw e })
         show(s)
-        toast('새 편이 나오면 알려 드리겠습니다.')
+        toast('새 편이 나온 날 아침에\n알려 드리겠습니다.')
       }
     } catch (e) { toast(e instanceof DOMException ? '이 브라우저에서는 알림을 켜지 못했습니다.' : e.message) }
     b.disabled = false
+  }
+  if (new URLSearchParams(location.search).has('bell')) { // 다른 앱에서 알림을 켜러 넘어왔다
+    history.replaceState(null, '', './')
+    if (can) setTimeout(() => { toast('\'새 편 알림\'을 한 번 더 눌러 주세요.', 9000); b.focus() })
+    else setTimeout(b.onclick)
   }
   return b
 }
